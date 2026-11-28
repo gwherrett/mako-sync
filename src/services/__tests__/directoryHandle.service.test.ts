@@ -11,6 +11,10 @@ import {
   writeFileWithHandle
 } from '../directoryHandle.service';
 
+// src/test/setup.ts replaces withTimeout with a pass-through. The unreachable-folder
+// test needs the real timeout.
+vi.mock('@/utils/promiseUtils', async (importOriginal) => importOriginal());
+
 // Mock IndexedDB
 const mockObjectStore = {
   put: vi.fn(),
@@ -382,6 +386,28 @@ describe('directoryHandle.service', () => {
       await getSavedDownloadsDirectory();
 
       expect(mockHandle.requestPermission).not.toHaveBeenCalled();
+    });
+
+    it('returns the saved handle as unreachable when the browser never answers', async () => {
+      // Chrome never settles queryPermission for a folder it can't reach
+      // (deleted, moved, or on a disconnected drive).
+      const mockHandle = {
+        name: 'test',
+        queryPermission: vi.fn().mockReturnValue(new Promise(() => {})),
+        requestPermission: vi.fn()
+      } as unknown as HandleWithPermissionMocks;
+      mockStoredHandle(mockHandle);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      try {
+        const result = await getSavedDownloadsDirectory(20);
+
+        expect(result).toEqual({ handle: mockHandle, permission: 'unreachable' });
+        expect(mockHandle.requestPermission).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it('returns null if no stored handle', async () => {

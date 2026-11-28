@@ -13,6 +13,7 @@
  */
 
 import { isSupportedAudioFile } from './fileScanner';
+import { withTimeout } from '@/utils/promiseUtils';
 
 const DB_NAME = 'mako-sync-fs';
 const DB_VERSION = 1;
@@ -160,14 +161,23 @@ export async function requestDirectoryAccess(): Promise<FileSystemDirectoryHandl
 }
 
 /**
+ * How long to wait for `queryPermission` on the saved folder. It normally answers
+ * at once, but for a folder Chrome can't reach (deleted, moved, renamed, or on a
+ * disconnected drive) it never settles, and neither does any other call on that handle.
+ */
+export const SAVED_FOLDER_CHECK_TIMEOUT_MS = 3000;
+
+/**
  * A saved downloads folder and whether the browser still lets us use it.
  * - `granted`: ready to use.
  * - `prompt`: the browser has to ask again (it resets after a restart). Call
  *   `verifyPermission` from a click handler to show the prompt.
+ * - `unreachable`: the browser didn't answer within `SAVED_FOLDER_CHECK_TIMEOUT_MS`.
+ *   The folder has to be selected again.
  */
 export interface SavedDownloadsDirectory {
   handle: FileSystemDirectoryHandle;
-  permission: 'granted' | 'prompt';
+  permission: 'granted' | 'prompt' | 'unreachable';
 }
 
 /**
@@ -178,12 +188,25 @@ export interface SavedDownloadsDirectory {
  * until someone answers it, which left the page stuck on "Checking for saved
  * folder access...". Returns null when no folder is saved or access was denied.
  */
-export async function getSavedDownloadsDirectory(): Promise<SavedDownloadsDirectory | null> {
+export async function getSavedDownloadsDirectory(
+  timeoutMs: number = SAVED_FOLDER_CHECK_TIMEOUT_MS
+): Promise<SavedDownloadsDirectory | null> {
   const handle = await getStoredDirectoryHandle();
   if (!handle) return null;
 
-  // @ts-expect-error - queryPermission is not in the standard types yet
-  const state: PermissionState = await handle.queryPermission({ mode: 'readwrite' });
+  let state: PermissionState;
+  try {
+    state = await withTimeout<PermissionState>(
+      // @ts-expect-error - queryPermission is not in the standard types yet
+      handle.queryPermission({ mode: 'readwrite' }),
+      timeoutMs,
+      'Saved folder permission check timed out'
+    );
+  } catch (error) {
+    console.warn(`Saved downloads folder "${handle.name}" is unreachable:`, error);
+    return { handle, permission: 'unreachable' };
+  }
+
   if (state === 'granted' || state === 'prompt') {
     return { handle, permission: state };
   }
