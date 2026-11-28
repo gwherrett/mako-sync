@@ -194,7 +194,7 @@ See [AGENTS.md](AGENTS.md) for additional critical non-obvious patterns includin
 
 ## MediaMonkey Add-on (`mediamonkey/mako-clean/`)
 
-**Mako Clean** runs Mako's cleanup rules inside MediaMonkey: select tracks, **Edit Tags > Mako: Clean selected tracks**, check the preview, then Apply. It reads the genre map downloaded from Genre Tools (**Download for MediaMonkey**, the `genre-mapping` Edge Function's `?export=json`).
+**Mako Clean** runs Mako's cleanup rules inside MediaMonkey: select tracks, **Edit Tags > Mako: Clean selected tracks**, check the preview, then Apply. It reads the genre map downloaded from Genre Tools (**Download for MediaMonkey**, the `genre-mapping` Edge Function's `?export=json`). Save it to `mediamonkey/genre-map/mako-genre-map.json`, which is gitignored, and point the add-on's genre map setting there. Save over that file when you download the map again. Chrome names a repeat download `mako-genre-map (1).json`, and the add-on would keep reading the old file.
 
 - `src/core/` is pure TypeScript (rule runner, rules, map parsing), tested by vitest like `src/`. Each rule is a function: track fields in, proposed changes out.
 - `src/actions_add.ts` is the only code that touches MediaMonkey objects. `npm run mm:package` bundles it into one IIFE `actions_add.js`, because MediaMonkey appends it to its own `actions.js` as a plain script.
