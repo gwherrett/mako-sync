@@ -60,10 +60,11 @@ import {
 import { UNPATCHABLE_ID3_TAG_ERROR } from '@/services/id3TagWriter';
 import {
   isFileSystemAccessSupported,
-  getDownloadsDirectory,
+  getSavedDownloadsDirectory,
   getAllAudioFiles,
   requestDirectoryAccess,
   clearStoredDirectoryHandle,
+  verifyPermission,
 } from '@/services/directoryHandle.service';
 import type { ProcessedFile, ProcessingProgress, ProcessingResult } from '@/types/slskd';
 import { MetadataDebugModal } from './MetadataDebugModal';
@@ -75,6 +76,10 @@ export function DownloadProcessingSection() {
   // Directory handle state (loaded from persisted storage, configured in Security)
   const [directoryHandle, setDirectoryHandle] = useState<FileSystemDirectoryHandle | null>(null);
   const [isLoadingDirectory, setIsLoadingDirectory] = useState(true);
+  // A saved folder the browser wants to ask about again (e.g. after a restart).
+  // Access is requested only when the user clicks "Restore access".
+  const [handleNeedingPermission, setHandleNeedingPermission] = useState<FileSystemDirectoryHandle | null>(null);
+  const [isRestoringAccess, setIsRestoringAccess] = useState(false);
 
   // Processing state
   const [result, setResult] = useState<ProcessingResult | null>(null);
@@ -114,8 +119,12 @@ export function DownloadProcessingSection() {
       }
 
       try {
-        const handle = await getDownloadsDirectory();
-        setDirectoryHandle(handle);
+        const saved = await getSavedDownloadsDirectory();
+        if (saved?.permission === 'granted') {
+          setDirectoryHandle(saved.handle);
+        } else if (saved?.permission === 'prompt') {
+          setHandleNeedingPermission(saved.handle);
+        }
       } catch (error) {
         console.error('Failed to load directory handle:', error);
       } finally {
@@ -132,6 +141,7 @@ export function DownloadProcessingSection() {
       const handle = await requestDirectoryAccess();
       if (handle) {
         setDirectoryHandle(handle);
+        setHandleNeedingPermission(null);
         // Reset to scan state if tags have been written (new folder = new files)
         if (tagsHaveBeenWritten) {
           setResult(null);
@@ -144,10 +154,40 @@ export function DownloadProcessingSection() {
     }
   };
 
+  // Ask the browser for access to the saved folder again. Runs from a click,
+  // because requestPermission needs a user gesture.
+  const handleRestoreAccess = async () => {
+    if (!handleNeedingPermission) return;
+    setIsRestoringAccess(true);
+    try {
+      if (await verifyPermission(handleNeedingPermission)) {
+        setDirectoryHandle(handleNeedingPermission);
+        setHandleNeedingPermission(null);
+      } else {
+        toast({
+          title: 'Folder Access Not Granted',
+          description: 'Allow access when the browser asks, or select the folder again.',
+          variant: 'destructive',
+        });
+      }
+    } catch (error) {
+      console.error('Failed to restore folder access:', error);
+      toast({
+        title: 'Could Not Restore Folder Access',
+        description: 'Select the downloads folder again.',
+        variant: 'destructive',
+      });
+      setHandleNeedingPermission(null);
+    } finally {
+      setIsRestoringAccess(false);
+    }
+  };
+
   // Handle clearing the directory
   const handleClearDirectory = async () => {
     await clearStoredDirectoryHandle();
     setDirectoryHandle(null);
+    setHandleNeedingPermission(null);
     setResult(null);
     setTagsHaveBeenWritten(false);
   };
@@ -491,6 +531,20 @@ export function DownloadProcessingSection() {
                 Clear
               </Button>
             </div>
+          ) : handleNeedingPermission ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={handleRestoreAccess} disabled={isRestoringAccess}>
+                {isRestoringAccess ? (
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                ) : (
+                  <FolderOpen className="h-4 w-4 mr-2" />
+                )}
+                Restore access to {handleNeedingPermission.name}
+              </Button>
+              <Button variant="outline" onClick={handleSelectDirectory} disabled={isRestoringAccess}>
+                Choose a Different Folder
+              </Button>
+            </div>
           ) : (
             <Button variant="outline" onClick={handleSelectDirectory}>
               <FolderOpen className="h-4 w-4 mr-2" />
@@ -788,7 +842,11 @@ export function DownloadProcessingSection() {
         {!directoryHandle && !isLoadingDirectory && (
           <div className="text-center py-8 text-muted-foreground">
             <FolderOpen className="h-12 w-12 mx-auto mb-4 opacity-50" />
-            <p>Select your downloads folder above to get started.</p>
+            <p>
+              {handleNeedingPermission
+                ? 'Your browser needs to confirm access to your downloads folder again.'
+                : 'Select your downloads folder above to get started.'}
+            </p>
           </div>
         )}
       </CardContent>
