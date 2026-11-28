@@ -6,7 +6,7 @@ import {
   clearStoredDirectoryHandle,
   verifyPermission,
   requestDirectoryAccess,
-  getDownloadsDirectory,
+  getSavedDownloadsDirectory,
   getAllAudioFiles,
   writeFileWithHandle
 } from '../directoryHandle.service';
@@ -327,16 +327,11 @@ describe('directoryHandle.service', () => {
     });
   });
 
-  describe('getDownloadsDirectory', () => {
-    it('should return stored handle if valid', async () => {
-      const mockHandle = {
-        name: 'downloads',
-        queryPermission: vi.fn().mockResolvedValue('granted')
-      } as unknown as FileSystemDirectoryHandle;
-
+  describe('getSavedDownloadsDirectory', () => {
+    function mockStoredHandle(handle: unknown) {
       mockObjectStore.get.mockImplementation(() => {
         const request = {
-          result: mockHandle,
+          result: handle,
           error: null,
           onerror: null,
           onsuccess: null as ((e: any) => void) | null
@@ -346,54 +341,65 @@ describe('directoryHandle.service', () => {
         }, 0);
         return request;
       });
+    }
 
-      const result = await getDownloadsDirectory();
+    type HandleWithPermissionMocks = FileSystemDirectoryHandle & {
+      queryPermission: ReturnType<typeof vi.fn>;
+      requestPermission: ReturnType<typeof vi.fn>;
+    };
 
-      expect(result).toEqual(mockHandle);
+    function handleWithPermission(state: PermissionState): HandleWithPermissionMocks {
+      return {
+        name: 'downloads',
+        queryPermission: vi.fn().mockResolvedValue(state),
+        requestPermission: vi.fn().mockResolvedValue('granted')
+      } as unknown as HandleWithPermissionMocks;
+    }
+
+    it('returns the saved handle when access is granted', async () => {
+      const mockHandle = handleWithPermission('granted');
+      mockStoredHandle(mockHandle);
+
+      const result = await getSavedDownloadsDirectory();
+
+      expect(result).toEqual({ handle: mockHandle, permission: 'granted' });
+      expect(mockHandle.queryPermission).toHaveBeenCalledWith({ mode: 'readwrite' });
     });
 
-    it('should return null if no stored handle', async () => {
-      mockObjectStore.get.mockImplementation(() => {
-        const request = {
-          result: null,
-          error: null,
-          onerror: null,
-          onsuccess: null as ((e: any) => void) | null
-        };
-        setTimeout(() => {
-          if (request.onsuccess) request.onsuccess({} as any);
-        }, 0);
-        return request;
-      });
+    it('returns the saved handle as needing permission when the browser has to ask again', async () => {
+      const mockHandle = handleWithPermission('prompt');
+      mockStoredHandle(mockHandle);
 
-      const result = await getDownloadsDirectory();
+      const result = await getSavedDownloadsDirectory();
+
+      expect(result).toEqual({ handle: mockHandle, permission: 'prompt' });
+    });
+
+    it('never requests permission, so page load cannot wait on a browser prompt', async () => {
+      const mockHandle = handleWithPermission('prompt');
+      mockStoredHandle(mockHandle);
+
+      await getSavedDownloadsDirectory();
+
+      expect(mockHandle.requestPermission).not.toHaveBeenCalled();
+    });
+
+    it('returns null if no stored handle', async () => {
+      mockStoredHandle(null);
+
+      const result = await getSavedDownloadsDirectory();
 
       expect(result).toBeNull();
     });
 
-    it('should return null if stored handle has no permission', async () => {
-      const mockHandle = {
-        name: 'downloads',
-        queryPermission: vi.fn().mockResolvedValue('denied'),
-        requestPermission: vi.fn().mockResolvedValue('denied')
-      } as unknown as FileSystemDirectoryHandle;
+    it('returns null if access to the stored handle was denied', async () => {
+      const mockHandle = handleWithPermission('denied');
+      mockStoredHandle(mockHandle);
 
-      mockObjectStore.get.mockImplementation(() => {
-        const request = {
-          result: mockHandle,
-          error: null,
-          onerror: null,
-          onsuccess: null as ((e: any) => void) | null
-        };
-        setTimeout(() => {
-          if (request.onsuccess) request.onsuccess({} as any);
-        }, 0);
-        return request;
-      });
-
-      const result = await getDownloadsDirectory();
+      const result = await getSavedDownloadsDirectory();
 
       expect(result).toBeNull();
+      expect(mockHandle.requestPermission).not.toHaveBeenCalled();
     });
   });
 

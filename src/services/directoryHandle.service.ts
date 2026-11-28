@@ -103,8 +103,11 @@ export async function clearStoredDirectoryHandle(): Promise<void> {
 }
 
 /**
- * Verify we have read/write permission for a directory handle
- * Returns true if permission is granted, false otherwise
+ * Verify we have read/write permission for a directory handle, asking if needed.
+ * Returns true if permission is granted, false otherwise.
+ *
+ * Call this only from a click handler: `requestPermission` needs a user gesture,
+ * and without one it can either throw or open a prompt that blocks until answered.
  */
 export async function verifyPermission(
   handle: FileSystemDirectoryHandle,
@@ -157,19 +160,32 @@ export async function requestDirectoryAccess(): Promise<FileSystemDirectoryHandl
 }
 
 /**
- * Get the downloads directory handle, either from storage or by requesting
- * Returns null if no handle is available or permission denied
+ * A saved downloads folder and whether the browser still lets us use it.
+ * - `granted`: ready to use.
+ * - `prompt`: the browser has to ask again (it resets after a restart). Call
+ *   `verifyPermission` from a click handler to show the prompt.
  */
-export async function getDownloadsDirectory(): Promise<FileSystemDirectoryHandle | null> {
-  // Try to get stored handle first
-  const storedHandle = await getStoredDirectoryHandle();
+export interface SavedDownloadsDirectory {
+  handle: FileSystemDirectoryHandle;
+  permission: 'granted' | 'prompt';
+}
 
-  if (storedHandle) {
-    // Verify we still have permission
-    const hasPermission = await verifyPermission(storedHandle);
-    if (hasPermission) {
-      return storedHandle;
-    }
+/**
+ * Load the saved downloads folder without asking for permission.
+ *
+ * Only `queryPermission` runs here, never `requestPermission`: on page load a
+ * request can open a prompt that's easy to miss, and its promise stays pending
+ * until someone answers it, which left the page stuck on "Checking for saved
+ * folder access...". Returns null when no folder is saved or access was denied.
+ */
+export async function getSavedDownloadsDirectory(): Promise<SavedDownloadsDirectory | null> {
+  const handle = await getStoredDirectoryHandle();
+  if (!handle) return null;
+
+  // @ts-expect-error - queryPermission is not in the standard types yet
+  const state: PermissionState = await handle.queryPermission({ mode: 'readwrite' });
+  if (state === 'granted' || state === 'prompt') {
+    return { handle, permission: state };
   }
 
   return null;
