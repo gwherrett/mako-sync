@@ -80,6 +80,8 @@ export function DownloadProcessingSection() {
   // Access is requested only when the user clicks "Restore access".
   const [handleNeedingPermission, setHandleNeedingPermission] = useState<FileSystemDirectoryHandle | null>(null);
   const [isRestoringAccess, setIsRestoringAccess] = useState(false);
+  // Name of a saved folder the browser couldn't reach (deleted, moved, or on a disconnected drive)
+  const [unreachableFolderName, setUnreachableFolderName] = useState<string | null>(null);
 
   // Processing state
   const [result, setResult] = useState<ProcessingResult | null>(null);
@@ -124,6 +126,8 @@ export function DownloadProcessingSection() {
           setDirectoryHandle(saved.handle);
         } else if (saved?.permission === 'prompt') {
           setHandleNeedingPermission(saved.handle);
+        } else if (saved?.permission === 'unreachable') {
+          setUnreachableFolderName(saved.handle.name);
         }
       } catch (error) {
         console.error('Failed to load directory handle:', error);
@@ -142,6 +146,7 @@ export function DownloadProcessingSection() {
       if (handle) {
         setDirectoryHandle(handle);
         setHandleNeedingPermission(null);
+        setUnreachableFolderName(null);
         // Reset to scan state if tags have been written (new folder = new files)
         if (tagsHaveBeenWritten) {
           setResult(null);
@@ -188,6 +193,7 @@ export function DownloadProcessingSection() {
     await clearStoredDirectoryHandle();
     setDirectoryHandle(null);
     setHandleNeedingPermission(null);
+    setUnreachableFolderName(null);
     setResult(null);
     setTagsHaveBeenWritten(false);
   };
@@ -845,7 +851,9 @@ export function DownloadProcessingSection() {
             <p>
               {handleNeedingPermission
                 ? 'Your browser needs to confirm access to your downloads folder again.'
-                : 'Select your downloads folder above to get started.'}
+                : unreachableFolderName
+                  ? `Couldn't reach your saved folder "${unreachableFolderName}". It may have been moved, renamed, or be on a drive that isn't connected. Select your downloads folder above.`
+                  : 'Select your downloads folder above to get started.'}
             </p>
           </div>
         )}
