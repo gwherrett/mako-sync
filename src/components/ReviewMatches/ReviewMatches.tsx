@@ -5,15 +5,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToastAction } from '@/components/ui/toast';
-import { VinylGapsView } from '@/components/VinylGapsView';
 import { useToast } from '@/hooks/use-toast';
 import { useQueueFilterOptions, useReviewQueue } from '@/hooks/useReviewQueue';
-import type { ConfirmedMissingTrack } from '@/services/manualMatch.service';
 import {
   queueFilterOptions,
   queueTrackRef,
   sourcesFor,
-  type QueueConfirmedMissing,
   type QueueDecisionRef,
   type QueueReviewItem,
   type ReviewQueueFilters,
@@ -23,6 +20,7 @@ import type { LocalTrack } from '@/services/trackMatchingEngine';
 import { DANCE_ALL_VALUE, SUPERDJ_LABEL, type SuperGenre } from '@/types/genreMapping';
 import { AutoConfirmedSummary } from './AutoConfirmedSummary';
 import { ConfirmedMissingSection } from './ConfirmedMissingSection';
+import type { MissingTrack, SpotifyMissingTrack } from './confirmedMissing.utils';
 import { ReviewQueueTable } from './ReviewQueueTable';
 import {
   candidateMatchMethod,
@@ -40,8 +38,6 @@ const SUMMARY_PAGE_SIZE = 100;
 const SKELETON_ROWS = 5;
 /** Long enough to read the toast and reach Undo. */
 const UNDO_TOAST_MS = 8000;
-
-type SpotifyConfirmedMissing = Extract<QueueConfirmedMissing, { source: 'spotify' }>;
 
 interface ReviewMatchesProps {
   superGenres: string[];
@@ -62,7 +58,6 @@ function withBreakdown(breakdown: string | null): string {
 
 const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: initialSource = 'all', onSourceChange }) => {
   const { toast } = useToast();
-  const [vinylSuperGenreFilter, setVinylSuperGenreFilter] = useState('all');
   // Bumped on every Load, so Confirmed Missing starts with nothing selected.
   const [loadCount, setLoadCount] = useState(0);
 
@@ -239,10 +234,10 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
     void decide(item, 'Confirmed missing', async () => [await confirmTrueMissing({ track: queueTrackRef(item) })]);
   };
 
-  const handleUndoMissing = (track: ConfirmedMissingTrack) =>
-    handleUndo([{ source: 'spotify', trackMatchId: track.trackMatchId }]);
+  const handleUndoMissing = (track: MissingTrack) =>
+    handleUndo([{ source: track.source, trackMatchId: track.trackMatchId }]);
 
-  const handleUnlike = async ({ spotifyTrack }: ConfirmedMissingTrack) => {
+  const handleUnlike = async ({ spotifyTrack }: SpotifyMissingTrack) => {
     try {
       await unlikeTrack({ spotifyLikedId: spotifyTrack.id, spotifyId: spotifyTrack.spotify_id });
     } catch {
@@ -262,11 +257,6 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
     [queue?.toReview]
   );
   const autoConfirmed = queue?.autoConfirmed ?? [];
-  // Vinyl tracks join Confirmed Missing in MAK-225. Until then it lists Spotify tracks only.
-  const spotifyConfirmedMissing = useMemo(
-    () => (queue?.confirmedMissing ?? []).filter((row): row is SpotifyConfirmedMissing => row.source === 'spotify'),
-    [queue?.confirmedMissing]
-  );
   const breakdownOf = (rows: { source: 'spotify' | 'vinyl' }[]) => sourceBreakdown(countBySource(rows), loadedSources);
   const showQueueCard = isLoading || !!error || !!queue;
 
@@ -508,24 +498,15 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
         </Card>
       )}
 
-      {queue && !isLoading && loadedSources.includes('spotify') && (
+      {/* The loaded queue holds only the sources the Source filter loaded. */}
+      {queue && !isLoading && (
         <ConfirmedMissingSection
           key={loadCount}
-          tracks={spotifyConfirmedMissing}
+          tracks={queue.confirmedMissing}
           onUndo={handleUndoMissing}
           onUnlike={handleUnlike}
           onGenreSaved={handleGenreSaved}
         />
-      )}
-
-      {/* Until MAK-225 moves vinyl into Confirmed Missing, the old gaps view stays below. */}
-      {sourcesFor(source).includes('vinyl') && (
-        <div>
-          <h3 className="mb-3 flex items-center gap-2 text-base font-semibold">
-            <Disc3 className="h-4 w-4" /> Vinyl Gaps
-          </h3>
-          <VinylGapsView superGenreFilter={vinylSuperGenreFilter} onSuperGenreChange={setVinylSuperGenreFilter} />
-        </div>
       )}
     </div>
   );

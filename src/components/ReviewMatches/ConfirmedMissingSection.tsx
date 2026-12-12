@@ -16,25 +16,30 @@ import { SlskdSyncProgress } from '@/components/SlskdSyncProgress';
 import { useSlskdConfig } from '@/hooks/useSlskdConfig';
 import { useSlskdSync } from '@/hooks/useSlskdSync';
 import { useToast } from '@/hooks/use-toast';
-import type { ConfirmedMissingTrack } from '@/services/manualMatch.service';
 import type { SuperGenre } from '@/types/genreMapping';
 import {
   buildMissingTracksCsv,
   genreEditTrack,
   groupByArtist,
   groupTracksByAlbum,
+  missingTrackActions,
+  missingTrackInfo,
   missingTracksCsvFileName,
   selectedGroups,
   slskdAlbumTrack,
   slskdTracksForGroups,
+  type MissingTrack,
+  type SpotifyMissingTrack,
 } from './confirmedMissing.utils';
+import { SourceBadge } from './QueueTrackCell';
 
 interface ConfirmedMissingSectionProps {
-  tracks: ConfirmedMissingTrack[];
+  /** Tracks from every loaded source: Spotify likes and record tracks. */
+  tracks: MissingTrack[];
   /** Send the track back to the review queue. Settles once the decision is deleted, or failed. */
-  onUndo: (track: ConfirmedMissingTrack) => Promise<void>;
-  /** Unlike the track on Spotify. Settles once it is gone, or failed. */
-  onUnlike: (track: ConfirmedMissingTrack) => Promise<void>;
+  onUndo: (track: MissingTrack) => Promise<void>;
+  /** Unlike the track on Spotify. Spotify tracks only. Settles once it is gone, or failed. */
+  onUnlike: (track: SpotifyMissingTrack) => Promise<void>;
   /** A track's supergenre was saved in the Edit SuperGenre dialog. */
   onGenreSaved: (trackId: string, superGenre: SuperGenre | null, isOverride: boolean) => void;
 }
@@ -58,9 +63,10 @@ function downloadCsv(content: string, fileName: string) {
 }
 
 /**
- * Tracks the person confirmed have no local copy, grouped artist -> album. This is the old
- * Missing Tracks results view (CSV export, slskd push, unlike, edit supergenre), fed from
- * confirmed-missing decisions instead of a fresh match.
+ * Tracks the person confirmed have no local copy, grouped artist -> album (or record). This is
+ * the old Missing Tracks results view (CSV export, slskd push, unlike, edit supergenre), fed from
+ * confirmed-missing decisions instead of a fresh match. It lists Spotify and vinyl tracks
+ * together; Unlike and Edit SuperGenre apply to Spotify tracks only.
  */
 export function ConfirmedMissingSection({ tracks, onUndo, onUnlike, onGenreSaved }: ConfirmedMissingSectionProps) {
   const { toast } = useToast();
@@ -71,8 +77,8 @@ export function ConfirmedMissingSection({ tracks, onUndo, onUnlike, onGenreSaved
   const [showSyncModal, setShowSyncModal] = useState(false);
   const [editDialogTrack, setEditDialogTrack] = useState<SpotifyTrackForGenreEdit | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
-  /** The track an Undo or Unlike is running on. */
-  const [busyTrackId, setBusyTrackId] = useState<string | null>(null);
+  /** The key of the track an Undo or Unlike is running on. */
+  const [busyTrackKey, setBusyTrackKey] = useState<string | null>(null);
 
   const artistGroups = useMemo(() => groupByArtist(tracks), [tracks]);
   // An artist whose last track was undone or unliked drops out of the selection.
@@ -114,19 +120,19 @@ export function ConfirmedMissingSection({ tracks, onUndo, onUnlike, onGenreSaved
     reset();
   };
 
-  const handleEditSuperGenre = (track: ConfirmedMissingTrack) => {
+  const handleEditSuperGenre = (track: SpotifyMissingTrack) => {
     setEditDialogTrack(genreEditTrack(track));
     setEditDialogOpen(true);
   };
 
-  const runOnTrack = async (track: ConfirmedMissingTrack, action: (t: ConfirmedMissingTrack) => Promise<void>) => {
-    setBusyTrackId(track.spotifyTrack.id);
+  const runOnTrack = async <T extends MissingTrack>(track: T, action: (t: T) => Promise<void>) => {
+    setBusyTrackKey(missingTrackInfo(track).key);
     try {
       await action(track);
     } catch {
       // The review hook shows the error as a toast. The track stays in the list.
     } finally {
-      setBusyTrackId(null);
+      setBusyTrackKey(null);
     }
   };
 
@@ -261,17 +267,21 @@ export function ConfirmedMissingSection({ tracks, onUndo, onUnlike, onGenreSaved
                           </div>
                         )}
                         {albumTracks.map(track => {
-                          const { id, title, super_genre_manual_override } = track.spotifyTrack;
-                          const isBusy = busyTrackId === id;
+                          const { key, title } = missingTrackInfo(track);
+                          const spotifyRow = track.source === 'spotify' ? track : null;
+                          const actions = missingTrackActions(track);
+                          const isBusy = busyTrackKey === key;
                           return (
                             <div
-                              key={track.trackMatchId}
+                              key={key}
+                              data-source={track.source}
                               className="group flex items-center justify-between gap-2 pl-2 text-sm text-muted-foreground"
                             >
                               <div className="flex min-w-0 items-center gap-1.5">
                                 <span>•</span>
                                 <span className="truncate text-foreground">{title}</span>
-                                {super_genre_manual_override && (
+                                <SourceBadge source={track.source} />
+                                {spotifyRow?.spotifyTrack.super_genre_manual_override && (
                                   <span title="SuperGenre manually overridden" className="shrink-0">
                                     <Pin className="h-3 w-3 text-primary" aria-label="SuperGenre manually overridden" />
                                   </span>
@@ -295,15 +305,17 @@ export function ConfirmedMissingSection({ tracks, onUndo, onUnlike, onGenreSaved
                                   </button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                  <DropdownMenuItem
-                                    onClick={e => {
-                                      e.stopPropagation();
-                                      handleEditSuperGenre(track);
-                                    }}
-                                  >
-                                    <Pencil className="mr-2 h-4 w-4" />
-                                    Edit SuperGenre
-                                  </DropdownMenuItem>
+                                  {actions.includes('editSuperGenre') && spotifyRow && (
+                                    <DropdownMenuItem
+                                      onClick={e => {
+                                        e.stopPropagation();
+                                        handleEditSuperGenre(spotifyRow);
+                                      }}
+                                    >
+                                      <Pencil className="mr-2 h-4 w-4" />
+                                      Edit SuperGenre
+                                    </DropdownMenuItem>
+                                  )}
                                   <DropdownMenuItem
                                     onClick={e => {
                                       e.stopPropagation();
@@ -313,17 +325,21 @@ export function ConfirmedMissingSection({ tracks, onUndo, onUnlike, onGenreSaved
                                     <Undo2 className="mr-2 h-4 w-4" />
                                     Undo: back to review
                                   </DropdownMenuItem>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem
-                                    onClick={e => {
-                                      e.stopPropagation();
-                                      void runOnTrack(track, onUnlike);
-                                    }}
-                                    className="text-destructive focus:text-destructive"
-                                  >
-                                    <Trash2 className="mr-2 h-4 w-4" />
-                                    Unlike on Spotify
-                                  </DropdownMenuItem>
+                                  {actions.includes('unlike') && spotifyRow && (
+                                    <>
+                                      <DropdownMenuSeparator />
+                                      <DropdownMenuItem
+                                        onClick={e => {
+                                          e.stopPropagation();
+                                          void runOnTrack(spotifyRow, onUnlike);
+                                        }}
+                                        className="text-destructive focus:text-destructive"
+                                      >
+                                        <Trash2 className="mr-2 h-4 w-4" />
+                                        Unlike on Spotify
+                                      </DropdownMenuItem>
+                                    </>
+                                  )}
                                 </DropdownMenuContent>
                               </DropdownMenu>
                             </div>
