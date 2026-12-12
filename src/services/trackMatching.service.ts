@@ -87,6 +87,8 @@ export interface VinylFlatTrack {
   recordId: string;
   recordTitle: string;
   recordArtist: string;
+  /** The record's cover, for a thumbnail beside the track. */
+  coverImageUrl: string | null;
   super_genre: string | null;
   position: string;
   title: string;
@@ -134,6 +136,7 @@ export function flattenVinylRecords(records: PhysicalMediaRecord[]): VinylFlatTr
         recordId: record.id,
         recordTitle: record.title,
         recordArtist: record.artist,
+        coverImageUrl: record.cover_image_url ?? null,
         super_genre: record.super_genre ?? null,
         position: track.position,
         title: track.title,

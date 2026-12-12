@@ -7,7 +7,9 @@ import TracksTable from '@/components/TracksTable';
 import LocalTracksTable from '@/components/LocalTracksTable';
 import FileUploadScanner from '@/components/FileUploadScanner';
 import SpotifySyncButton from '@/components/SpotifySyncButton';
-import ReviewMatches, { type ReviewSource } from '@/components/ReviewMatches/ReviewMatches';
+import ReviewMatches from '@/components/ReviewMatches/ReviewMatches';
+import { parseSourceFilter } from '@/components/ReviewMatches/reviewQueue.utils';
+import type { SourceFilter } from '@/services/reviewQueue.service';
 import { DownloadProcessingSection } from '@/components/DownloadProcessingSection';
 import { VinylTab } from '@/components/vinyl/VinylTab';
 import { TrackMatchingService } from '@/services/trackMatching.service';
@@ -66,9 +68,10 @@ const Index = () => {
   // the value `missing`, so old ?tab=missing&source=... links still open it.
   const initialTab = searchParams.get('tab') || 'spotify';
   const [activeTab, setActiveTab] = useState(initialTab);
-  const reviewSource = (searchParams.get('source') as ReviewSource) || 'spotify';
+  // Default All. `both`, from links made before the Source filter, also opens All.
+  const reviewSource = parseSourceFilter(searchParams.get('source'));
 
-  const handleReviewSourceChange = (source: ReviewSource) => {
+  const handleReviewSourceChange = (source: SourceFilter) => {
     setSearchParams(prev => { prev.set('source', source); return prev; });
   };
 
@@ -218,27 +221,7 @@ const Index = () => {
                 </Badge>
               )}
             </TabsTrigger>
-            {/* Tab 2: Local Files */}
-            <TabsTrigger value="local" className="gap-1 sm:gap-2 px-1 sm:px-3">
-              <Database className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline truncate">Local</span>
-              {localCount !== null && localCount > 0 && (
-                <Badge variant="secondary" className="hidden md:inline-flex ml-1 h-5 px-1.5 text-xs">
-                  {localCount.toLocaleString()}
-                </Badge>
-              )}
-            </TabsTrigger>
-            {/* Tab 3: Review Matches */}
-            <TabsTrigger value="missing" className="gap-1 sm:gap-2 px-1 sm:px-3" aria-label="Review Matches">
-              <ListChecks className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline truncate">Review Matches</span>
-            </TabsTrigger>
-            {/* Tab 4: Process Downloads */}
-            <TabsTrigger value="downloads" className="gap-1 sm:gap-2 px-1 sm:px-3">
-              <Download className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline truncate">Downloads</span>
-            </TabsTrigger>
-            {/* Tab 5: Vinyl Collection */}
+            {/* Tab 2: Vinyl Collection */}
             <TabsTrigger value="vinyl" className="gap-1 sm:gap-2 px-1 sm:px-3">
               <Disc3 className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline truncate">Vinyl</span>
@@ -248,9 +231,29 @@ const Index = () => {
                 </Badge>
               )}
             </TabsTrigger>
+            {/* Tab 3: Local Files */}
+            <TabsTrigger value="local" className="gap-1 sm:gap-2 px-1 sm:px-3">
+              <Database className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline truncate">Local</span>
+              {localCount !== null && localCount > 0 && (
+                <Badge variant="secondary" className="hidden md:inline-flex ml-1 h-5 px-1.5 text-xs">
+                  {localCount.toLocaleString()}
+                </Badge>
+              )}
+            </TabsTrigger>
+            {/* Tab 4: Review Matches */}
+            <TabsTrigger value="missing" className="gap-1 sm:gap-2 px-1 sm:px-3" aria-label="Review Matches">
+              <ListChecks className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline truncate">Review Matches</span>
+            </TabsTrigger>
+            {/* Tab 5: Process Downloads */}
+            <TabsTrigger value="downloads" className="gap-1 sm:gap-2 px-1 sm:px-3">
+              <Download className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline truncate">Downloads</span>
+            </TabsTrigger>
           </TabsList>
 
-          {/* Tab 1: Local Files */}
+          {/* Tab 3: Local Files */}
           <TabsContent value="local" className="space-y-8">
             <FileUploadScanner
               onScanComplete={() => setRefreshTrigger(prev => prev + 1)}
@@ -349,7 +352,7 @@ const Index = () => {
             <VinylTab />
           </TabsContent>
 
-          {/* Tab 3: Spotify */}
+          {/* Tab 1: Spotify */}
           <TabsContent value="spotify" className="space-y-8">
             <SpotifySyncButton />
             <TracksTable
