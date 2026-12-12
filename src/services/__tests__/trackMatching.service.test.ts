@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { TrackMatchingService } from '../trackMatching.service';
-import type { LocalTrack, SpotifyTrack } from '../trackMatchingEngine';
+import {
+  TrackMatchingService,
+  flattenVinylRecords,
+  groupVinylGaps,
+  matchVinylTracks,
+  summarizeVinylMatches,
+} from '../trackMatching.service';
+import { buildLocalIndex, matchAgainstIndex, type LocalTrack, type SpotifyTrack } from '../trackMatchingEngine';
 import { supabase } from '@/integrations/supabase/client';
 import { DANCE_ALL_VALUE, DANCE_SUPER_GENRES } from '@/types/genreMapping';
 
@@ -20,7 +26,7 @@ function mockTables(
     const rows = rowsByTable[table] ?? [];
     const error = errorByTable[table];
     const builder: Record<string, unknown> = {};
-    for (const method of ['select', 'eq', 'in', 'order']) {
+    for (const method of ['select', 'eq', 'in', 'not', 'contains', 'order']) {
       builder[method] = (...args: unknown[]) => {
         calls.push({ table, method, args });
         return builder;
@@ -436,185 +442,31 @@ describe('TrackMatchingService', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // matchTracklistAgainstLocal
+  // Vinyl
   // ---------------------------------------------------------------------------
 
-  describe('matchTracklistAgainstLocal', () => {
-    function mockLocalTracks(tracks: LocalTrack[]) {
-      mockTables({ local_mp3s: tracks });
-    }
-
-    it('returns all matched when every tracklist title has a local file', async () => {
-      const localTracks = [
-        { id: '1', title: 'Bohemian Rhapsody', artist: 'Queen', primary_artist: 'Queen', album: 'A Night at the Opera', genre: 'Rock', file_path: '/music/bohem.mp3' },
-        { id: '2', title: 'Killer Queen', artist: 'Queen', primary_artist: 'Queen', album: 'Sheer Heart Attack', genre: 'Rock', file_path: '/music/killer.mp3' },
-      ];
-      mockLocalTracks(localTracks);
-
-      const tracklist = [
-        { position: 'A1', title: 'Bohemian Rhapsody' },
-        { position: 'A2', title: 'Killer Queen' },
-      ];
-
-      const { matched, missing } = await TrackMatchingService.matchTracklistAgainstLocal('user-1', tracklist, 'Queen');
-
-      expect(matched).toHaveLength(2);
-      expect(missing).toHaveLength(0);
-    });
-
-    it('places unmatched titles in the missing array with position + title', async () => {
-      mockLocalTracks([
-        { id: '1', title: 'Bohemian Rhapsody', artist: 'Queen', primary_artist: 'Queen', album: 'Album', genre: 'Rock', file_path: '/music/bohem.mp3' },
-      ]);
-
-      const tracklist = [
-        { position: 'A1', title: 'Bohemian Rhapsody' },
-        { position: 'B1', title: 'We Will Rock You' },
-      ];
-
-      const { matched, missing } = await TrackMatchingService.matchTracklistAgainstLocal('user-1', tracklist, 'Queen');
-
-      expect(matched).toHaveLength(1);
-      expect(missing).toHaveLength(1);
-      expect(missing[0]).toEqual({ position: 'B1', title: 'We Will Rock You' });
-    });
-
-    it('returns empty matched and missing for an empty tracklist', async () => {
-      mockLocalTracks([]);
-
-      const { matched, missing } = await TrackMatchingService.matchTracklistAgainstLocal('user-1', [], 'Artist');
-
-      expect(matched).toHaveLength(0);
-      expect(missing).toHaveLength(0);
-    });
-
-    it('skips tracklist entries with empty title (side headings)', async () => {
-      mockLocalTracks([
-        { id: '1', title: 'Track A', artist: 'Artist', primary_artist: 'Artist', album: 'Album', genre: 'Rock', file_path: '/music/a.mp3' },
-      ]);
-
-      const tracklist = [
-        { position: 'Side A', title: '' },
-        { position: 'A1', title: 'Track A' },
-      ];
-
-      const { matched, missing } = await TrackMatchingService.matchTracklistAgainstLocal('user-1', tracklist, 'Artist');
-
-      expect(matched).toHaveLength(1);
-      expect(missing).toHaveLength(0);
-    });
-
-    it('does not list side headings or index titles as missing', async () => {
-      mockLocalTracks([]);
-
-      const tracklist = [
-        { position: '', title: 'This Side' },                      // saved before pull sync kept type_
-        { position: 'A1', title: 'Track A' },
-        { position: '', title: 'Other Side', type_: 'heading' },
-        { position: '', title: 'Medley', type_: 'index' },
-        { position: 'B1', title: 'Track B', type_: 'track' },
-      ];
-
-      const { missing } = await TrackMatchingService.matchTracklistAgainstLocal('user-1', tracklist, 'Artist');
-
-      expect(missing).toEqual([
-        { position: 'A1', title: 'Track A' },
-        { position: 'B1', title: 'Track B' },
-      ]);
-    });
-
-    it('matches via core title when Discogs track has a different mix suffix', async () => {
-      mockLocalTracks([
-        { id: '1', title: 'Acid Rain (Original Mix)', artist: 'Objekt', primary_artist: 'Objekt', album: 'Flatland', genre: 'Techno', file_path: '/music/acid.mp3' },
-      ]);
-
-      const tracklist = [
-        { position: 'A1', title: 'Acid Rain (Dub Mix)' },
-      ];
-
-      const { matched, missing } = await TrackMatchingService.matchTracklistAgainstLocal('user-1', tracklist, 'Objekt');
-
-      expect(matched).toHaveLength(1);
-      expect(missing).toHaveLength(0);
-    });
-
-    it('matches via fuzzy tier for high-similarity titles', async () => {
-      mockLocalTracks([
-        { id: '1', title: 'Blue in Green', artist: 'Miles Davis', primary_artist: 'Miles Davis', album: 'Kind of Blue', genre: 'Jazz', file_path: '/music/big.mp3' },
-      ]);
-
-      const tracklist = [{ position: 'B2', title: 'Blue In Green' }];
-
-      const { matched, missing } = await TrackMatchingService.matchTracklistAgainstLocal('user-1', tracklist, 'Miles Davis');
-
-      expect(matched).toHaveLength(1);
-      expect(missing).toHaveLength(0);
-    });
-
-    it('does not cross-match tracks from a different artist', async () => {
-      mockLocalTracks([
-        { id: '1', title: 'Heroes', artist: 'David Bowie', primary_artist: 'David Bowie', album: 'Heroes', genre: 'Rock', file_path: '/music/heroes.mp3' },
-      ]);
-
-      const tracklist = [{ position: 'A1', title: 'Heroes' }];
-
-      const { matched, missing } = await TrackMatchingService.matchTracklistAgainstLocal('user-1', tracklist, 'Peter Gabriel');
-
-      expect(matched).toHaveLength(0);
-      expect(missing).toHaveLength(1);
-    });
-
-    it('returns empty results when local library is empty', async () => {
-      mockLocalTracks([]);
-
-      const tracklist = [
-        { position: 'A1', title: 'Some Track' },
-        { position: 'A2', title: 'Another Track' },
-      ];
-
-      const { matched, missing } = await TrackMatchingService.matchTracklistAgainstLocal('user-1', tracklist, 'Artist');
-
-      expect(matched).toHaveLength(0);
-      expect(missing).toHaveLength(2);
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // fetchVinylTracks
-  // ---------------------------------------------------------------------------
+  function vinylRecord(
+    id: string,
+    artist: string,
+    tracklist: unknown[] | null,
+    extra: Record<string, unknown> = {}
+  ) {
+    return { id, title: `Record ${id}`, artist, super_genre: 'House', styles: ['Deep House'], tracklist, ...extra };
+  }
 
   describe('fetchVinylTracks', () => {
-    /** physical_media query stand-in: records filter calls and resolves with `rows`. */
-    function mockPhysicalMedia(rows: unknown[]): QueryCall[] {
-      const calls: QueryCall[] = [];
-      vi.mocked(supabase.from).mockImplementation(((table: string) => {
-        const builder: Record<string, unknown> = {};
-        for (const method of ['select', 'eq', 'not']) {
-          builder[method] = (...args: unknown[]) => {
-            calls.push({ table, method, args });
-            return builder;
-          };
-        }
-        builder.then = (resolve: (r: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve);
-        return builder;
-      }) as unknown as typeof supabase.from);
-      return calls;
-    }
-
-    function record(id: string, tracklist: unknown[] | null) {
-      return { id, title: `Record ${id}`, artist: 'Artist', super_genre: 'House', tracklist };
-    }
-
     it('flattens tracks, skipping side headings and index titles, and keeps the raw tracklist index', async () => {
-      mockPhysicalMedia([
-        record('r1', [
-          { position: '', title: 'This Side' },
-          { position: 'A1', title: 'First' },
-          { position: '', title: 'Medley', type_: 'index' },
-          { position: 'B1', title: 'Second', type_: 'track' },
-        ]),
-        record('r2', null),
-      ]);
+      mockTables({
+        physical_media: [
+          vinylRecord('r1', 'Artist', [
+            { position: '', title: 'This Side' },
+            { position: 'A1', title: 'First' },
+            { position: '', title: 'Medley', type_: 'index' },
+            { position: 'B1', title: 'Second', type_: 'track' },
+          ]),
+          vinylRecord('r2', 'Artist', null),
+        ],
+      });
 
       const { records, flat } = await TrackMatchingService.fetchVinylTracks('user-1');
 
@@ -625,14 +477,152 @@ describe('TrackMatchingService', () => {
       ]);
     });
 
-    it('filters by super genre unless it is "all"', async () => {
-      let calls = mockPhysicalMedia([]);
-      await TrackMatchingService.fetchVinylTracks('user-1', 'Techno');
+    it('pages past the 1000-row cap, ordered by id', async () => {
+      const records = Array.from({ length: 1500 }, (_, i) => vinylRecord(`r${i}`, 'Artist', [{ position: 'A1', title: `T${i}` }]));
+      const calls = mockTables({ physical_media: records });
+
+      const { flat } = await TrackMatchingService.fetchVinylTracks('user-1');
+
+      expect(flat).toHaveLength(1500);
+      expect(argsOf(calls, 'physical_media', 'order')).toEqual([['id'], ['id']]);
+      expect(argsOf(calls, 'physical_media', 'range')).toEqual([[0, 999], [1000, 1999]]);
+    });
+
+    it('only reads records with a tracklist, for the user', async () => {
+      const calls = mockTables({ physical_media: [] });
+      await TrackMatchingService.fetchVinylTracks('user-1');
+      expect(argsOf(calls, 'physical_media', 'eq')).toEqual([['user_id', 'user-1']]);
+      expect(argsOf(calls, 'physical_media', 'not')).toEqual([['tracklist', 'is', null]]);
+    });
+
+    it('filters by super genre, expanding SuperDJ', async () => {
+      let calls = mockTables({ physical_media: [] });
+      await TrackMatchingService.fetchVinylTracks('user-1', { superGenre: 'Techno' });
       expect(argsOf(calls, 'physical_media', 'eq')).toEqual([['user_id', 'user-1'], ['super_genre', 'Techno']]);
 
-      calls = mockPhysicalMedia([]);
-      await TrackMatchingService.fetchVinylTracks('user-1', 'all');
+      calls = mockTables({ physical_media: [] });
+      await TrackMatchingService.fetchVinylTracks('user-1', { superGenre: DANCE_ALL_VALUE });
+      expect(argsOf(calls, 'physical_media', 'in')).toEqual([['super_genre', DANCE_SUPER_GENRES]]);
+    });
+
+    it('filters by Discogs style and record artist', async () => {
+      const calls = mockTables({ physical_media: [] });
+      await TrackMatchingService.fetchVinylTracks('user-1', { style: 'Acid House', artist: 'Phuture' });
+      expect(argsOf(calls, 'physical_media', 'contains')).toEqual([['styles', ['Acid House']]]);
+      expect(argsOf(calls, 'physical_media', 'eq')).toEqual([['user_id', 'user-1'], ['artist', 'Phuture']]);
+    });
+
+    it('applies no filter for "all"', async () => {
+      const calls = mockTables({ physical_media: [] });
+      await TrackMatchingService.fetchVinylTracks('user-1', { superGenre: 'all', style: 'all', artist: 'all' });
       expect(argsOf(calls, 'physical_media', 'eq')).toEqual([['user_id', 'user-1']]);
+      expect(argsOf(calls, 'physical_media', 'in')).toEqual([]);
+      expect(argsOf(calls, 'physical_media', 'contains')).toEqual([]);
+    });
+
+    it('throws when the query fails', async () => {
+      mockTables({}, { physical_media: { message: 'boom' } });
+      await expect(TrackMatchingService.fetchVinylTracks('user-1')).rejects.toThrow('Failed to fetch vinyl tracks: boom');
+    });
+  });
+
+  describe('getVinylMatchCandidates', () => {
+    async function candidates(tracklist: unknown[], localTracks: LocalTrack[], artist = 'Artist') {
+      mockTables({ physical_media: [vinylRecord('r1', artist, tracklist)], local_mp3s: localTracks });
+      return TrackMatchingService.getVinylMatchCandidates('user-1');
+    }
+
+    it('tier 1: exact title and artist, with the candidate file', async () => {
+      const file = local('1', 'Bohemian Rhapsody', 'Queen');
+      const { results } = await candidates([{ position: 'A1', title: 'Bohemian Rhapsody' }], [file], 'Queen');
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({ matched: true, tier: 1, matchedLocalTrack: file });
+      expect(results[0].vinylTrack).toMatchObject({ recordId: 'r1', trackIndex: 0, position: 'A1', title: 'Bohemian Rhapsody' });
+    });
+
+    it('tier 2: core title when the mix differs', async () => {
+      const file = local('1', 'Acid Rain (Original Mix)', 'Objekt');
+      const { results } = await candidates([{ position: 'A1', title: 'Acid Rain (Dub Mix)' }], [file], 'Objekt');
+      expect(results[0]).toMatchObject({ matched: true, tier: 2, matchedLocalTrack: file });
+    });
+
+    it('tier 3: fuzzy, with the similarity', async () => {
+      const file = local('1', 'Blue in Greem', 'Miles Davis');
+      const { results } = await candidates([{ position: 'B2', title: 'Blue In Green' }], [file], 'Miles Davis');
+      expect(results[0]).toMatchObject({ matched: true, tier: 3, matchedLocalTrack: file });
+      expect(results[0].similarity).toBeGreaterThanOrEqual(85);
+    });
+
+    it('no match: a different artist never matches', async () => {
+      const { results } = await candidates([{ position: 'A1', title: 'Heroes' }], [local('1', 'Heroes', 'David Bowie')], 'Peter Gabriel');
+      expect(results[0]).toMatchObject({ matched: false, tier: null });
+      expect(results[0].matchedLocalTrack).toBeUndefined();
+    });
+
+    it('skips side headings and index titles', async () => {
+      const { results } = await candidates(
+        [
+          { position: '', title: 'This Side' },
+          { position: 'A1', title: 'Track A' },
+          { position: '', title: 'Medley', type_: 'index' },
+        ],
+        []
+      );
+      expect(results.map(r => r.vinylTrack.title)).toEqual(['Track A']);
+    });
+
+    it('returns every local track for the file picker, not just same-artist ones', async () => {
+      const files = [local('1', 'Track A', 'Artist'), local('2', 'Other', 'Someone Else')];
+      const { allLocalTracks } = await candidates([{ position: 'A1', title: 'Track A' }], files);
+      expect(allLocalTracks).toEqual(files);
+    });
+
+    it('reuses a local corpus passed in instead of fetching it', async () => {
+      const file = local('1', 'Track A', 'Artist');
+      mockTables({ physical_media: [vinylRecord('r1', 'Artist', [{ position: 'A1', title: 'Track A' }])] });
+
+      const { results } = await TrackMatchingService.getVinylMatchCandidates('user-1', {}, [file]);
+
+      expect(supabase.from).not.toHaveBeenCalledWith('local_mp3s');
+      expect(results[0]).toMatchObject({ matched: true, tier: 1, matchedLocalTrack: file });
+    });
+
+    it('passes the filters to the record query', async () => {
+      const calls = mockTables({ physical_media: [], local_mp3s: [] });
+      await TrackMatchingService.getVinylMatchCandidates('user-1', { superGenre: 'House', style: 'Deep House', artist: 'Larry Heard' });
+      expect(argsOf(calls, 'physical_media', 'eq')).toEqual([['user_id', 'user-1'], ['super_genre', 'House'], ['artist', 'Larry Heard']]);
+      expect(argsOf(calls, 'physical_media', 'contains')).toEqual([['styles', ['Deep House']]]);
+    });
+  });
+
+  describe('vinyl result helpers', () => {
+    const file = local('1', 'Track A', 'Artist');
+    const recordA = vinylRecord('a', 'Artist', [{ position: 'A1', title: 'Track A' }, { position: 'A2', title: 'Something Else' }]);
+    const recordB = vinylRecord('b', 'Artist', [{ position: 'A1', title: 'Track A' }]);
+
+    it('summarizeVinylMatches splits matched files from missing tracks', () => {
+      const results = matchVinylTracks(flattenVinylRecords([recordA as never]), [file]);
+      expect(summarizeVinylMatches(results)).toEqual({
+        matched: [file],
+        missing: [{ position: 'A2', title: 'Something Else' }],
+      });
+    });
+
+    it('groupVinylGaps keeps only records with a missing track', () => {
+      const records = [recordA, recordB] as never[];
+      const gaps = groupVinylGaps(records, matchVinylTracks(flattenVinylRecords(records), [file]));
+      expect(gaps).toHaveLength(1);
+      expect(gaps[0].record).toBe(recordA);
+      expect(gaps[0].missing).toEqual([{ position: 'A2', title: 'Something Else' }]);
+    });
+
+    it('matchVinylTracks gives the same result as matching against every local track', () => {
+      const files = [local('x', 'Track A', 'Someone Else'), file, local('y', 'Track A (Dub)', 'Artist')];
+      const flat = flattenVinylRecords([recordA as never]);
+      const narrowed = matchVinylTracks(flat, files);
+      const index = buildLocalIndex(files);
+      const unnarrowed = flat.map(t => matchAgainstIndex({ title: t.title, artist: t.recordArtist }, index));
+      expect(narrowed.map(({ vinylTrack: _vinylTrack, ...m }) => m)).toEqual(unnarrowed);
     });
   });
 });

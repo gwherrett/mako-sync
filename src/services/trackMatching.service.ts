@@ -1,20 +1,18 @@
 import { supabase } from '@/integrations/supabase/client';
 import { withTimeout } from '@/utils/promiseUtils';
 import {
-  normalize,
   normalizeArtist,
-  extractCoreTitle,
-  calculateSimilarity,
   buildLocalIndex,
   findMissingTracksPure,
-  FUZZY_MATCH_THRESHOLD,
+  matchAgainstIndex,
+  type EngineMatch,
   type LocalTrack,
   type MatchResult,
   type SpotifyTrack,
 } from './trackMatchingEngine';
 import type { PhysicalMediaRecord } from '@/types/discogs';
 import { applySuperGenreFilter } from '@/types/genreMapping';
-import { isVinylTrack, type TracklistEntry } from '@/utils/vinylTracklist';
+import { isVinylTrack } from '@/utils/vinylTracklist';
 
 // Supabase caps every response at 1000 rows, whatever .limit() asks for.
 const PAGE_SIZE = 1000;
@@ -94,6 +92,90 @@ export interface VinylGapRecord {
   record: PhysicalMediaRecord;
   missing: { position: string; title: string }[];
   matched: LocalTrack[];
+}
+
+/** Filters on the record a vinyl track is on. */
+export interface VinylMatchFilters {
+  /** A supergenre, the SuperDJ sentinel (DANCE_ALL_VALUE), or 'all'. */
+  superGenre?: string;
+  /** A Discogs style, or 'all'. */
+  style?: string;
+  /** The record artist, or 'all'. */
+  artist?: string;
+}
+
+/** The engine's verdict for one vinyl track. */
+export interface VinylMatchResult extends EngineMatch {
+  vinylTrack: VinylFlatTrack;
+}
+
+export interface VinylMatchCandidates {
+  /** The records in the filtered subset, with or without a missing track. */
+  records: PhysicalMediaRecord[];
+  /** One result per vinyl track in the filtered subset, matched and unmatched. */
+  results: VinylMatchResult[];
+  /** Every local track the user has, for the file picker. */
+  allLocalTracks: LocalTrack[];
+}
+
+/** One row per track on each record. Side headings and index titles are skipped. */
+export function flattenVinylRecords(records: PhysicalMediaRecord[]): VinylFlatTrack[] {
+  const flat: VinylFlatTrack[] = [];
+  for (const record of records) {
+    (record.tracklist ?? []).forEach((track, trackIndex) => {
+      if (!isVinylTrack(track)) return;
+      flat.push({
+        recordId: record.id,
+        recordTitle: record.title,
+        recordArtist: record.artist,
+        super_genre: record.super_genre ?? null,
+        position: track.position,
+        title: track.title,
+        trackIndex,
+      });
+    });
+  }
+  return flat;
+}
+
+/**
+ * Match vinyl tracks against local tracks with the shared engine. A vinyl track's artist is
+ * its record's artist.
+ *
+ * Local tracks are narrowed to the vinyl tracks' artists before the index is built. The
+ * engine only pairs same-artist tracks at every tier, and the narrowing keeps input order,
+ * so it changes no result.
+ */
+export function matchVinylTracks(vinylTracks: VinylFlatTrack[], localTracks: LocalTrack[]): VinylMatchResult[] {
+  const artists = new Set(vinylTracks.map(t => normalizeArtist(t.recordArtist)));
+  const localIndex = buildLocalIndex(localTracks.filter(track => artists.has(artistKey(track))));
+  return vinylTracks.map(vinylTrack => ({
+    ...matchAgainstIndex({ title: vinylTrack.title, artist: vinylTrack.recordArtist }, localIndex),
+    vinylTrack,
+  }));
+}
+
+/** Split vinyl results into the matched local files and the missing tracks. */
+export function summarizeVinylMatches(results: VinylMatchResult[]): {
+  matched: LocalTrack[];
+  missing: { position: string; title: string }[];
+} {
+  const matched: LocalTrack[] = [];
+  const missing: { position: string; title: string }[] = [];
+  for (const result of results) {
+    if (result.matched && result.matchedLocalTrack) matched.push(result.matchedLocalTrack);
+    else missing.push({ position: result.vinylTrack.position, title: result.vinylTrack.title });
+  }
+  return { matched, missing };
+}
+
+/** Group vinyl results by record, keeping only records with a missing track. */
+export function groupVinylGaps(records: PhysicalMediaRecord[], results: VinylMatchResult[]): VinylGapRecord[] {
+  const byRecord = new Map<string, VinylMatchResult[]>(records.map(r => [r.id, []]));
+  for (const result of results) byRecord.get(result.vinylTrack.recordId)?.push(result);
+  return records
+    .map(record => ({ record, ...summarizeVinylMatches(byRecord.get(record.id) ?? []) }))
+    .filter(gap => gap.missing.length > 0);
 }
 
 // Debug mode - set to true to log detailed matching info for specific tracks
@@ -223,109 +305,71 @@ export class TrackMatchingService {
     return { results, localTracks, allLocalTracks };
   }
 
-  // Cross-reference a vinyl record's Discogs tracklist against the user's local files.
-  // Returns matched local tracks and missing Discogs tracks (by position + title).
-  static async matchTracklistAgainstLocal(
+  // Fetch vinyl records with tracklists, flattened to one row per track (side headings and
+  // index titles skipped). Filters apply to the record: physical_media.super_genre (from the
+  // Discogs genre map, MAK-134), a Discogs style, and the record artist.
+  static async fetchVinylTracks(
     userId: string,
-    tracklist: (TracklistEntry & { position: string; title: string })[],
-    artist: string
-  ): Promise<{
-    matched: LocalTrack[];
-    missing: { position: string; title: string }[];
-  }> {
-    const localTracks = await this.fetchLocalTracks(userId);
-    const localIndex = buildLocalIndex(localTracks);
-    const normalizedArtist = normalizeArtist(artist);
+    filters: VinylMatchFilters = {}
+  ): Promise<{ records: PhysicalMediaRecord[]; flat: VinylFlatTrack[] }> {
+    const buildQuery = () => {
+      let query = supabase
+        .from('physical_media')
+        .select('*')
+        .eq('user_id', userId)
+        .not('tracklist', 'is', null);
 
-    const matched: LocalTrack[] = [];
-    const missing: { position: string; title: string }[] = [];
-
-    for (const discogsTrack of tracklist) {
-      // Side headings and index titles have no audio
-      if (!isVinylTrack(discogsTrack)) continue;
-
-      const normTitle = normalize(discogsTrack.title);
-      const coreTitle = extractCoreTitle(discogsTrack.title);
-
-      // Tier 1: exact
-      const exactKey = `${normTitle}_${normalizedArtist}`;
-      if (localIndex.exactSet.has(exactKey)) {
-        const found = localIndex.normalized.find(l => `${l.title}_${l.artist}` === exactKey);
-        if (found) matched.push(found.track);
-        continue;
+      query = applySuperGenreFilter(query, filters.superGenre);
+      if (filters.style && filters.style !== 'all') {
+        query = query.contains('styles', [filters.style]);
       }
-
-      // Tier 2: core title
-      const coreKey = `${coreTitle}_${normalizedArtist}`;
-      if (localIndex.coreSet.has(coreKey)) {
-        const found = localIndex.normalized.find(l => `${l.coreTitle}_${l.artist}` === coreKey);
-        if (found) matched.push(found.track);
-        continue;
+      if (filters.artist && filters.artist !== 'all') {
+        query = query.eq('artist', filters.artist);
       }
+      return query;
+    };
 
-      // Tier 3: fuzzy
-      let fuzzyFound: LocalTrack | null = null;
-      for (const local of localIndex.normalized) {
-        if (local.artist !== normalizedArtist) continue;
-        const titleSim = calculateSimilarity(local.title, normTitle);
-        const coreSim = calculateSimilarity(local.coreTitle, coreTitle);
-        if (titleSim >= FUZZY_MATCH_THRESHOLD || coreSim >= FUZZY_MATCH_THRESHOLD) {
-          fuzzyFound = local.track;
-          break;
-        }
-      }
-
-      if (fuzzyFound) {
-        matched.push(fuzzyFound);
-      } else {
-        missing.push({ position: discogsTrack.position, title: discogsTrack.title });
-      }
-    }
-
-    return { matched, missing };
-  }
-
-  // Fetch all vinyl records with tracklists, flattened to one row per track.
-  // Optionally filters by physical_media.super_genre (populated by MAK-134 migration).
-  static async fetchVinylTracks(userId: string, superGenreFilter?: string): Promise<{ records: PhysicalMediaRecord[]; flat: VinylFlatTrack[] }> {
-    let query = supabase
-      .from('physical_media')
-      .select('*')
-      .eq('user_id', userId)
-      .not('tracklist', 'is', null);
-
-    if (superGenreFilter && superGenreFilter !== 'all') {
-      query = query.eq('super_genre', superGenreFilter);
-    }
-
-    const { data, error } = await withTimeout(
-      query.then(r => r),
-      30000,
-      'fetchVinylTracks timed out'
+    const records = await fetchAllPages<PhysicalMediaRecord>(
+      (from, to) => buildQuery().order('id').range(from, to).then(r => r as PageResult<PhysicalMediaRecord>),
+      'fetch vinyl tracks'
     );
-
-    if (error) throw new Error(`Failed to fetch vinyl tracks: ${error.message}`);
-
-    const records = (data || []) as PhysicalMediaRecord[];
-    const flat: VinylFlatTrack[] = [];
-
-    for (const record of records) {
-      (record.tracklist ?? []).forEach((track, trackIndex) => {
-        if (!isVinylTrack(track)) return;
-        flat.push({
-          recordId: record.id,
-          recordTitle: record.title,
-          recordArtist: record.artist,
-          super_genre: record.super_genre ?? null,
-          position: track.position,
-          title: track.title,
-          trackIndex,
-        });
-      });
-    }
+    const flat = flattenVinylRecords(records);
 
     console.log(`🎵 Fetched ${records.length} vinyl records → ${flat.length} flat tracks`);
     return { records, flat };
+  }
+
+  /**
+   * Match a filtered subset of vinyl tracks against the user's local files with the shared
+   * engine. Returns one result per vinyl track, matched and unmatched, with its tier,
+   * similarity and candidate file, plus every local track for the file picker.
+   *
+   * Pass `localTracks` to reuse a corpus already loaded (the vinyl hooks share one query).
+   */
+  static async getVinylMatchCandidates(
+    userId: string,
+    filters: VinylMatchFilters = {},
+    localTracks?: LocalTrack[]
+  ): Promise<VinylMatchCandidates> {
+    const [allLocalTracks, { records, flat }] = await Promise.all([
+      localTracks ? Promise.resolve(localTracks) : this.fetchLocalTracks(userId),
+      this.fetchVinylTracks(userId, filters),
+    ]);
+
+    const results = matchVinylTracks(flat, allLocalTracks);
+
+    const tierCounts = { 1: 0, 2: 0, 3: 0 };
+    let missing = 0;
+    for (const result of results) {
+      if (result.tier) tierCounts[result.tier]++;
+      else missing++;
+    }
+    console.log(
+      `🎯 Matched ${results.length} vinyl tracks against ${allLocalTracks.length} local tracks: ` +
+      `tier 1: ${tierCounts[1]}, tier 2: ${tierCounts[2]}, tier 3: ${tierCounts[3]}, missing: ${missing}`
+    );
+
+    return { records, results, allLocalTracks };
   }
 
   // Fetch available super genres for filtering
