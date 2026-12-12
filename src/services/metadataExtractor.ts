@@ -107,10 +107,17 @@ export interface ScannedTrack {
   mix: string | null;
 }
 
+/** A scanned track, and whether its tags were read. When ok is false, the metadata fields are null. */
+export interface ExtractedTrack {
+  track: ScannedTrack;
+  ok: boolean;
+}
+
 /**
- * Extracts metadata from an MP3 file
+ * Extracts metadata from an audio file. If the tags can't be read, returns a track with null
+ * metadata and ok: false, rather than throwing.
  */
-export const extractMetadata = async (file: File): Promise<ScannedTrack> => {
+export const extractMetadataWithStatus = async (file: File): Promise<ExtractedTrack> => {
   if (VERBOSE_LOGGING) {
     console.log(`🚀 STARTING metadata extraction for: ${file.name} (${(file.size / (1024 * 1024)).toFixed(1)} MB)`);
     console.log(`📊 File details:`, {
@@ -356,7 +363,7 @@ export const extractMetadata = async (file: File): Promise<ScannedTrack> => {
       throw new Error(`Invalid metadata in ${file.name}: ${validationResult.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join(', ')}`);
     }
 
-    return validationResult.data as ScannedTrack;
+    return { track: validationResult.data as ScannedTrack, ok: true };
   } catch (error) {
     console.error(`❌ Failed to extract metadata from ${file.name}:`, error);
     
@@ -398,9 +405,13 @@ export const extractMetadata = async (file: File): Promise<ScannedTrack> => {
       throw new Error(`Failed to extract and validate metadata from ${file.name}`, { cause: error });
     }
     
-    return validationResult.data as ScannedTrack;
+    return { track: validationResult.data as ScannedTrack, ok: false };
   }
 };
+
+/** Extracts metadata from an audio file. A file whose tags can't be read gets null metadata. */
+export const extractMetadata = async (file: File): Promise<ScannedTrack> =>
+  (await extractMetadataWithStatus(file)).track;
 
 // Small delay to allow browser to release file handles and GC
 const FILE_READ_DELAY_MS = 10;
@@ -414,13 +425,32 @@ export const extractMetadataBatch = async (
   files: File[],
   onProgress?: (current: number, total: number) => void
 ): Promise<ScannedTrack[]> => {
-  const scannedTracks: ScannedTrack[] = [];
+  const results = await extractMetadataBatchWithStatus(files, onProgress);
+  return results.map((result, i) => {
+    if (!result) throw new Error(`Failed to read ${files[i].name}`);
+    return result.track;
+  });
+};
+
+/**
+ * Like extractMetadataBatch, but reports per file whether the tags were read. A file that
+ * can't be read at all (moved, locked) gives null instead of failing the batch.
+ */
+export const extractMetadataBatchWithStatus = async (
+  files: File[],
+  onProgress?: (current: number, total: number) => void
+): Promise<Array<ExtractedTrack | null>> => {
+  const results: Array<ExtractedTrack | null> = [];
 
   // Process files sequentially to avoid exhausting File System Access API
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
-    const track = await extractMetadata(file);
-    scannedTracks.push(track);
+    try {
+      results.push(await extractMetadataWithStatus(file));
+    } catch (error) {
+      console.error(`❌ Couldn't read ${file.name}:`, error);
+      results.push(null);
+    }
 
     if (onProgress) {
       onProgress(i + 1, files.length);
@@ -432,5 +462,5 @@ export const extractMetadataBatch = async (
     }
   }
 
-  return scannedTracks;
+  return results;
 };

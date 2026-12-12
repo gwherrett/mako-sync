@@ -1,7 +1,7 @@
 import React from 'react';
 import { Loader2, FolderSearch } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useLocalScanner } from '@/hooks/useLocalScanner';
+import { scanProgressLabel, useLocalScanner } from '@/hooks/useLocalScanner';
 
 interface LocalScanButtonProps {
   onScanComplete?: () => void;
@@ -19,10 +19,7 @@ const LocalScanButton = ({ onScanComplete }: LocalScanButtonProps) => {
       {isScanning ? (
         <>
           <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-          {scanProgress.total > 0 
-            ? `Scanning... ${scanProgress.current}/${scanProgress.total}`
-            : 'Scanning...'
-          }
+          {scanProgressLabel(scanProgress)}
         </>
       ) : (
         <>
