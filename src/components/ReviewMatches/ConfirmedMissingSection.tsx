@@ -31,7 +31,8 @@ import {
   type MissingTrack,
   type SpotifyMissingTrack,
 } from './confirmedMissing.utils';
-import { SourceBadge } from './QueueTrackCell';
+import { AlsoOnBadge, SourceBadge } from './QueueTrackCell';
+import type { AlsoOn } from './reviewQueue.utils';
 
 interface ConfirmedMissingSectionProps {
   /** Tracks from every loaded source: Spotify likes and record tracks. */
@@ -42,6 +43,8 @@ interface ConfirmedMissingSectionProps {
   onUnlike: (track: SpotifyMissingTrack) => Promise<void>;
   /** A track's supergenre was saved in the Edit SuperGenre dialog. */
   onGenreSaved: (trackId: string, superGenre: SuperGenre | null, isOverride: boolean) => void;
+  /** The other source a track's song is also in. */
+  alsoOn?: AlsoOn;
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -68,7 +71,13 @@ function downloadCsv(content: string, fileName: string) {
  * confirmed-missing decisions instead of a fresh match. It lists Spotify and vinyl tracks
  * together; Unlike and Edit SuperGenre apply to Spotify tracks only.
  */
-export function ConfirmedMissingSection({ tracks, onUndo, onUnlike, onGenreSaved }: ConfirmedMissingSectionProps) {
+export function ConfirmedMissingSection({
+  tracks,
+  onUndo,
+  onUnlike,
+  onGenreSaved,
+  alsoOn = () => null,
+}: ConfirmedMissingSectionProps) {
   const { toast } = useToast();
   const { isConfigured } = useSlskdConfig();
   const { syncToSlskd, syncAlbumToSlskd, isSyncing, syncResult, syncError, progress, reset } = useSlskdSync();
@@ -271,6 +280,7 @@ export function ConfirmedMissingSection({ tracks, onUndo, onUnlike, onGenreSaved
                           const spotifyRow = track.source === 'spotify' ? track : null;
                           const actions = missingTrackActions(track);
                           const isBusy = busyTrackKey === key;
+                          const otherSource = alsoOn(track);
                           return (
                             <div
                               key={key}
@@ -281,6 +291,7 @@ export function ConfirmedMissingSection({ tracks, onUndo, onUnlike, onGenreSaved
                                 <span>•</span>
                                 <span className="truncate text-foreground">{title}</span>
                                 <SourceBadge source={track.source} />
+                                {otherSource && <AlsoOnBadge source={otherSource} />}
                                 {spotifyRow?.spotifyTrack.super_genre_manual_override && (
                                   <span title="SuperGenre manually overridden" className="shrink-0">
                                     <Pin className="h-3 w-3 text-primary" aria-label="SuperGenre manually overridden" />

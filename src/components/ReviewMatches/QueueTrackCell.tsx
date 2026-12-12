@@ -7,7 +7,7 @@ import type {
   QueueReviewItem,
   TrackSource,
 } from '@/services/reviewQueue.service';
-import { queueRowDisplay, SOURCE_LABEL } from './reviewQueue.utils';
+import { alsoOnLabel, queueRowDisplay, SOURCE_LABEL } from './reviewQueue.utils';
 
 /** A Spotify or Vinyl badge, so rows from both sources can be told apart in one list. */
 export function SourceBadge({ source }: { source: TrackSource }) {
@@ -20,11 +20,31 @@ export function SourceBadge({ source }: { source: TrackSource }) {
   );
 }
 
+/** "Also on vinyl" or "Also on Spotify": the song is in the other source too (MAK-226). */
+export function AlsoOnBadge({ source }: { source: TrackSource }) {
+  return (
+    <Badge
+      variant="outline"
+      className="whitespace-nowrap border-dashed px-1.5 py-0 text-xs font-normal text-muted-foreground"
+      data-also-on={source}
+    >
+      {alsoOnLabel(source)}
+    </Badge>
+  );
+}
+
 /**
  * The track a queue row is about: its source badge, title and artist. A vinyl row adds the
- * position and record title, with the record's cover.
+ * position and record title, with the record's cover. `alsoOn` names the other source when the
+ * same song is there too.
  */
-export function QueueTrackCell({ row }: { row: QueueReviewItem | QueueAutoConfirmed | QueueConfirmedMissing }) {
+export function QueueTrackCell({
+  row,
+  alsoOn = null,
+}: {
+  row: QueueReviewItem | QueueAutoConfirmed | QueueConfirmedMissing;
+  alsoOn?: TrackSource | null;
+}) {
   const { title, artist, detail, coverImageUrl } = queueRowDisplay(row);
 
   return (
@@ -41,6 +61,7 @@ export function QueueTrackCell({ row }: { row: QueueReviewItem | QueueAutoConfir
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-medium">{title}</span>
           <SourceBadge source={row.source} />
+          {alsoOn && <AlsoOnBadge source={alsoOn} />}
         </div>
         <div className="text-sm text-muted-foreground">{artist}</div>
         {detail && <div className="text-sm text-muted-foreground">{detail}</div>}

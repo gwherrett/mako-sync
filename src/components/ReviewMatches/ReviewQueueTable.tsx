@@ -8,7 +8,14 @@ import type { QueueReviewItem } from '@/services/reviewQueue.service';
 import type { LocalTrack } from '@/services/trackMatchingEngine';
 import { LocalTrackCombobox } from './LocalTrackCombobox';
 import { QueueTrackCell } from './QueueTrackCell';
-import { getRowActions, getTierBadge, localTrackTitle, queueRowDisplay, queueRowKey } from './reviewQueue.utils';
+import {
+  getRowActions,
+  getTierBadge,
+  localTrackTitle,
+  queueRowDisplay,
+  queueRowKey,
+  type AlsoOn,
+} from './reviewQueue.utils';
 
 interface ReviewQueueTableProps {
   /** Rows from any source: Spotify likes and record tracks. */
@@ -23,6 +30,8 @@ interface ReviewQueueTableProps {
   onPick: (item: QueueReviewItem, localTrack: LocalTrack) => void;
   /** Record that the track has no local copy. */
   onConfirmMissing: (item: QueueReviewItem) => void;
+  /** The other source a row's song is also in. */
+  alsoOn?: AlsoOn;
 }
 
 /** One row per track that needs a decision. Every action saves straight away. */
@@ -33,6 +42,7 @@ export function ReviewQueueTable({
   onConfirm,
   onPick,
   onConfirmMissing,
+  alsoOn = () => null,
 }: ReviewQueueTableProps) {
   return (
     <Table>
@@ -62,7 +72,7 @@ export function ReviewQueueTable({
               className={cn(isPending && 'opacity-60')}
             >
               <TableCell className="align-top">
-                <QueueTrackCell row={item} />
+                <QueueTrackCell row={item} alsoOn={alsoOn(item)} />
               </TableCell>
               <TableCell className="align-top">
                 <Badge variant="outline" className={cn('whitespace-nowrap', badge.className)}>

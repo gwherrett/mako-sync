@@ -67,6 +67,7 @@ npm run agents:fix       # Auto-fix violations
 - `downloadProcessor.service.ts` - Multi-format SuperGenre tag writing; `writeTagsInPlace()` parses each file once to skip those whose Grouping already matches; `writeSuperGenreTag()` dispatches by extension to the MP3 (ID3) or FLAC (Vorbis Comment) writer
 - `id3TagWriter.ts` - Browser-native ID3v2.2/2.3/2.4 writer; `writeId3GroupingTag(buffer, superGenre)` patches only the Grouping (TIT1) frame and keeps every other frame (Serato GEOB, TBPM, TKEY, TXXX, ...) and the audio byte for byte. Tags it can't patch safely throw `UNPATCHABLE_ID3_TAG_ERROR` and are left untouched; never fall back to rebuilding the tag
 - `flacTagWriter.ts` - Browser-native FLAC Vorbis Comment writer; `writeFlacGroupingTag(buffer, superGenre)` parses FLAC metadata blocks, updates/creates the VORBIS_COMMENT block, and returns a new Blob
+- `crossSourcePairs.ts` - Songs in both Spotify and vinyl: same artist and same full title under the engine's exact key (a core-title match doesn't count). Marks rows **Also on vinyl / Also on Spotify**, applies one decision to both copies, and folds the pair into one Confirmed Missing CSV row and one slskd search. Decisions stay per source table
 - `localScanPlan.ts` - Decides per file whether a local scan skips it, updates its row in place, or inserts it (see "Local File Identity" below)
 - `spotifyAuthManager.service.ts` - Spotify connection management (singleton via `getInstance()`)
 - `sessionCache.service.ts` - Auth session caching with timeouts

@@ -1,4 +1,4 @@
-import { TIER_MATCH_METHOD, type MatchMethod, type ReviewItem } from '@/services/manualMatch.service';
+import type { ReviewItem } from '@/services/manualMatch.service';
 import {
   queueTrackKey,
   queueTrackRef,
@@ -59,6 +59,27 @@ export function queueRowDisplay(row: QueueRow): QueueRowDisplay {
 /** A key for a queue row's track that is unique across sources. */
 export function queueRowKey(row: QueueRow): string {
   return queueTrackKey(queueTrackRef(row));
+}
+
+/**
+ * The other source a row's song is also in, or null (MAK-226). Built from the pairs the loaded
+ * queue holds, so a row is marked only when its copy in the other source is loaded too.
+ */
+export type AlsoOn = (row: QueueRow) => TrackSource | null;
+
+export function alsoOnFrom(pairs: ReadonlyMap<string, readonly { source: TrackSource }[]>): AlsoOn {
+  return row => pairs.get(queueRowKey(row))?.[0]?.source ?? null;
+}
+
+/** The marker on a row whose song is also in the other source. */
+export function alsoOnLabel(source: TrackSource): string {
+  return source === 'vinyl' ? 'Also on vinyl' : 'Also on Spotify';
+}
+
+/** The toast button that applies a decision to the other source's copies of the song. */
+export function applyToCopiesLabel(source: TrackSource, count: number): string {
+  const name = source === 'vinyl' ? 'vinyl' : 'Spotify';
+  return count === 1 ? `Apply to ${name} copy` : `Apply to ${count} ${name} copies`;
 }
 
 /** How many rows come from each source. */
@@ -125,10 +146,6 @@ export function splitByCandidate<T extends Pick<ReviewItem, 'candidate'>>(
   return { potentialMatches, noCandidate };
 }
 
-/** The `match_method` to record for a row's engine suggestion. */
-export function candidateMatchMethod(item: Pick<ReviewItem, 'tier'>): MatchMethod {
-  return item.tier ? TIER_MATCH_METHOD[item.tier] : 'manual';
-}
 
 /**
  * The name a local file is shown by: its title tag. A file with no title tag falls back to its
