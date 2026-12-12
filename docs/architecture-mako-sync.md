@@ -156,6 +156,25 @@ User-assigned `super_genre` values must survive sync operations (NFR-9). Neither
 
 The lookup reads the live rows, so a genre edited between a pause and a resume is kept. If the lookup fails, the sync stops rather than overwrite overrides.
 
+### **4.4 Match Review Flow (Review Matches tab)**
+
+Review Matches is one gap list for every source: Spotify likes (`spotify_liked`) and the tracks on vinyl records (`physical_media.tracklist`, side headings skipped). Both run through the same matching engine (`trackMatchingEngine.ts`), and every row carries its `source`.
+
+```
+Load Review Queue (filters: Source, Supergenre, Genre or Style, Artist)
+        │
+        ▼
+ReviewQueueService ──▶ ManualMatchService (Spotify)  ──▶ track_matches
+        │          └─▶ VinylMatchService  (vinyl)    ──▶ vinyl_track_matches
+        ▼
+Exact matches auto-confirmed │ Potential Matches │ Review Queue │ Confirmed Missing
+```
+
+- **Decisions stay per source.** A decision row goes to its source's table: `track_matches` for a like, `vinyl_track_matches` for a record track, keyed by record id and tracklist index. Each table cascades on its source row and on `local_mp3s`.
+- **Source is a filter**, not a mode: All (the default), Spotify or Vinyl. Genre applies only to Spotify and Style only to Vinyl; Supergenre and Artist apply to both.
+- **Songs in both sources** (`crossSourcePairs.ts`): the same artist and full title under the engine's exact key. Rows are marked **Also on vinyl / Also on Spotify**, one decision can be applied to both copies (with one Undo), and Confirmed Missing exports and pushes the song once. A core-title match doesn't count, so a different version is never hidden.
+- The Vinyl tab's record panel (`useVinylRecordReview`) reads the same vinyl decisions, so its found, to review and missing counts agree with Review Matches.
+
 ---
 
 ## **5. Frontend Architecture**
@@ -480,7 +499,8 @@ A track's search text is `Primary Artist - Title`, with no bitrate or format. `i
    - Artist-level checkboxes (multi-select)
    - "Push to slskd" button, plus a per-album "Push album" button
    - Push progress dialog (`SlskdSyncProgress`)
-   - Works on tracks the user confirmed missing in the review queue
+   - Works on tracks the user confirmed missing in the review queue, from Spotify and vinyl. A vinyl track is searched by its record artist, and a record can be pushed as one album search
+   - A song confirmed missing in both sources is pushed once (see 4.4)
    - The buttons need a saved endpoint and key
 
 #### **Multi-User Isolation**

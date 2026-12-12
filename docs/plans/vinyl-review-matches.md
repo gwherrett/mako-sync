@@ -1,6 +1,6 @@
 # Vinyl Review Matches: one gap list across Spotify and vinyl
 
-**Status:** Phase 0 ([MAK-218](https://linear.app/mako-sync/issue/MAK-218)). The five decisions below are the recommended ones, waiting for review in the MAK-218 PR. Phase 1 started with [MAK-219](https://linear.app/mako-sync/issue/MAK-219) (side headings).
+**Status:** Done. Every phase in [Phases](#phases) has landed, MAK-218 through MAK-227 (MAK-237 also moved the Vinyl tab beside Spotify). Review Matches is one review flow for Spotify likes and the tracks on your records, with a Source filter, and the read-only Vinyl Gaps view is gone. "Current state" below describes the codebase before this project.
 **Linear project:** [Vinyl Review Matches](https://linear.app/mako-sync/project/vinyl-review-matches-1420291bdc7f)
 **Builds on:** [Manual Match Review](manual-match-review.md), which built the Spotify review flow and the `track_matches` table this plan mirrors.
 
@@ -12,9 +12,9 @@ One gap list, wherever a track comes from. Review Matches shows every track you 
 
 The source is a badge on each row and an optional filter (**All**, Spotify, Vinyl). It is not a mode you switch between.
 
-## Current state
+## Current state (before this project)
 
-Review Matches has three source buttons: **Spotify**, **Vinyl** and **Both** (`ReviewSource` in `src/components/ReviewMatches/ReviewMatches.tsx`, read from `?source=` in `src/pages/Index.tsx`, default `spotify`). Only Spotify uses the review flow. Vinyl shows the read-only `VinylGapsView`. Both shows the Spotify flow with `VinylGapsView` under it.
+Review Matches has three source buttons: **Spotify**, **Vinyl** and **Both** (`ReviewSource` in `src/components/ReviewMatches/ReviewMatches.tsx`, read from `?source=` in `src/pages/Index.tsx`, default `spotify`). Only Spotify uses the review flow. Vinyl shows the read-only Vinyl Gaps view. Both shows the Spotify flow with that view under it.
 
 |  | Spotify | Vinyl today |
 | -- | -- | -- |
@@ -25,7 +25,7 @@ Review Matches has three source buttons: **Spotify**, **Vinyl** and **Both** (`R
 | No match | Review Queue: pick a file, or Confirm Missing | Listed as missing under the record, no actions |
 | Decisions | Saved in `track_matches`, with an Undo toast | Nothing saved; worked out again on every load |
 | Confirmed Missing | Artist → album groups, Export CSV, Push to slskd, Edit SuperGenre, Unlike, Undo | None |
-| Matching code | Shared engine (`trackMatchingEngine.ts`) | Its own copy of the tier loop, in `useVinylCollectionGaps`, `useVinylMissingTracks` and `TrackMatchingService.matchTracklistAgainstLocal()` |
+| Matching code | Shared engine (`trackMatchingEngine.ts`) | Its own copy of the tier loop, in the Vinyl Gaps hook, `useVinylMissingTracks` and `TrackMatchingService.matchTracklistAgainstLocal()` |
 
 The biggest gap is that vinyl counts every core-title and fuzzy match as found. Manual Match Review decided that only exact matches can skip review. On vinyl, a wrong fuzzy match hides a missing track.
 
@@ -133,7 +133,7 @@ Each step keeps production working, as Review Matches UI 1–3 did. The combined
 | 3 UI | [MAK-225](https://linear.app/mako-sync/issue/MAK-225) | Confirmed Missing across sources; Vinyl Gaps leaves the page |
 | 3 UI | [MAK-226](https://linear.app/mako-sync/issue/MAK-226) | Songs that are in both sources (decision 5) |
 | 4 Tidy | [MAK-224](https://linear.app/mako-sync/issue/MAK-224) | The Vinyl tab's detail panel uses the saved decisions |
-| 4 Tidy | [MAK-227](https://linear.app/mako-sync/issue/MAK-227) | Remove `VinylGapsView` and the old vinyl gap code; update docs |
+| 4 Tidy | [MAK-227](https://linear.app/mako-sync/issue/MAK-227) | Remove the Vinyl Gaps view and the old vinyl gap code; update docs |
 
 ```
 MAK-218 ── MAK-221 ─┐

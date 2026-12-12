@@ -29,7 +29,7 @@ export function vinylRecordReviewBaseKey(userId: string | undefined) {
 export function useVinylRecordReview(record: PhysicalMediaRecord | null): VinylRecordReviewResult {
   const { user } = useAuth();
 
-  // Shared with useVinylCollectionGaps.
+  // Every local track, cached for 5 minutes across records.
   const { data: localTracks } = useQuery({
     queryKey: ['local-tracks-corpus', user?.id],
     enabled: !!user?.id,

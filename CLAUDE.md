@@ -58,6 +58,9 @@ npm run agents:fix       # Auto-fix violations
 - `spotify_genre_map_base` / `spotify_genre_map_overrides` - Genre mappings
 - `spotify_connections` - OAuth tokens (encrypted in vault)
 - `sync_progress` - Tracks sync state for resume capability
+- `physical_media` - Vinyl records from Discogs, with the saved `tracklist` (JSON) and the record's `super_genre`
+- `track_matches` - Review Matches decisions for Spotify likes: one row per (`spotify_track_id`, `mp3_id`). `mp3_id` NULL with `is_confirmed = true` means confirmed missing
+- `vinyl_track_matches` - The same decisions for record tracks, keyed by (`physical_media_id`, `track_index`), where `track_index` is the entry's place in the saved tracklist. A separate table so vinyl can't break Spotify decisions
 
 ### Key Services (`src/services/`)
 - `normalization.service.ts` - Text normalization for track matching (critical for matching accuracy)
