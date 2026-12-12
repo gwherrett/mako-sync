@@ -23,6 +23,7 @@
 - [FLAC/M4A Tag Writing](plans/flac-m4a-tag-writing-plan.md) - Tag writing for non-MP3 formats
 - [UI Changes](plans/plan-ui-changes.md) - Planned UI improvements
 - [Test Improvement](plans/test-improvement-plan.md) - Test coverage improvement plan
+- [Vinyl Review Matches](plans/vinyl-review-matches.md) - One gap list and review flow across Spotify likes and vinyl records
 
 ### Agents Framework
 - [Agents README](agents/README.md) - Usage guide, CLI options, installation
