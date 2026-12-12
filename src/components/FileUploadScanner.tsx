@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { FolderSearch, Loader2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { useLocalScanner } from '@/hooks/useLocalScanner';
+import { scanProgressLabel, useLocalScanner } from '@/hooks/useLocalScanner';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -96,10 +96,7 @@ const FileUploadScanner = ({ onScanComplete, onScanningChange }: FileUploadScann
             {isScanning ? (
               <>
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                {scanProgress.total > 0 
-                  ? `Scanning... ${scanProgress.current}/${scanProgress.total}`
-                  : 'Scanning...'
-                }
+                {scanProgressLabel(scanProgress)}
               </>
             ) : (
               <>

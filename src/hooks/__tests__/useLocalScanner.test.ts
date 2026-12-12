@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { scanProgressLabel } from '../useLocalScanner';
 
 /**
  * Tests for useLocalScanner business logic.
@@ -8,130 +9,28 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * the LocalTracksTable.test.ts approach.
  *
  * Key areas covered:
- *  - Hash-based skip logic (existing files are not re-inserted)
- *  - Batch deduplication (duplicate hashes within a single batch are collapsed)
+ *  - Progress label
  *  - Token-refresh settle window (remainingMs calculation)
  *  - DB error propagation (batch fails → scan aborts)
  *  - onScanComplete callback only fires on success
  */
 
-// ─── Hash-based skip logic ───────────────────────────────────────────────────
+// ─── Progress label ──────────────────────────────────────────────────────────
 
-/**
- * Mirrors the hash-check loop inside the batch processor.
- * Returns only files whose hash is not already in existingHashes.
- */
-function filterNewFiles(
-  files: Array<{ name: string; hash: string }>,
-  existingHashes: Set<string>
-): Array<{ name: string; hash: string }> {
-  return files.filter(f => !existingHashes.has(f.hash));
-}
+// Which files are skipped, migrated, updated in place or inserted is decided by
+// planLocalScan (src/services/__tests__/localScanPlan.test.ts), not here.
 
-describe('useLocalScanner — hash-based skip logic', () => {
-  it('includes all files when DB is empty', () => {
-    const files = [
-      { name: 'a.mp3', hash: 'hash-a' },
-      { name: 'b.mp3', hash: 'hash-b' },
-    ];
-    expect(filterNewFiles(files, new Set())).toHaveLength(2);
+describe('useLocalScanner — progress label', () => {
+  it('says Scanning before the file count is known', () => {
+    expect(scanProgressLabel({ current: 0, total: 0, phase: 'checking' })).toBe('Scanning...');
   });
 
-  it('excludes files whose hash is already in DB', () => {
-    const files = [
-      { name: 'a.mp3', hash: 'hash-a' },
-      { name: 'b.mp3', hash: 'hash-b' },
-      { name: 'c.mp3', hash: 'hash-c' },
-    ];
-    const existing = new Set(['hash-a', 'hash-c']);
-    const result = filterNewFiles(files, existing);
-    expect(result).toHaveLength(1);
-    expect(result[0].name).toBe('b.mp3');
+  it('counts files while checking them', () => {
+    expect(scanProgressLabel({ current: 12, total: 9000, phase: 'checking' })).toBe('Checking files... 12/9000');
   });
 
-  it('returns empty array when all files are already in DB', () => {
-    const files = [
-      { name: 'a.mp3', hash: 'hash-a' },
-      { name: 'b.mp3', hash: 'hash-b' },
-    ];
-    const existing = new Set(['hash-a', 'hash-b']);
-    expect(filterNewFiles(files, existing)).toHaveLength(0);
-  });
-
-  it('includes files with no hash (hash collision guard)', () => {
-    const files = [
-      { name: 'a.mp3', hash: '' },
-      { name: 'b.mp3', hash: 'hash-b' },
-    ];
-    const existing = new Set(['hash-b']);
-    // Empty-string hash is not in the existing set, so file is included
-    const result = filterNewFiles(files, existing);
-    expect(result).toHaveLength(1);
-    expect(result[0].name).toBe('a.mp3');
-  });
-});
-
-// ─── Batch deduplication ─────────────────────────────────────────────────────
-
-/**
- * Mirrors the deduplication filter applied to each batch before upsert.
- * Keeps the first occurrence of each hash; tracks with no hash pass through.
- */
-interface TrackWithHash {
-  title: string;
-  hash: string | null;
-}
-
-function deduplicateBatch(tracks: TrackWithHash[]): TrackWithHash[] {
-  return tracks.filter((track, index, self) => {
-    if (!track.hash) return true;
-    return self.findIndex(t => t.hash === track.hash) === index;
-  });
-}
-
-describe('useLocalScanner — batch deduplication', () => {
-  it('keeps all tracks when hashes are unique', () => {
-    const tracks = [
-      { title: 'A', hash: 'h1' },
-      { title: 'B', hash: 'h2' },
-      { title: 'C', hash: 'h3' },
-    ];
-    expect(deduplicateBatch(tracks)).toHaveLength(3);
-  });
-
-  it('removes duplicate hashes, keeping first occurrence', () => {
-    const tracks = [
-      { title: 'A', hash: 'h1' },
-      { title: 'A-copy', hash: 'h1' },
-      { title: 'B', hash: 'h2' },
-    ];
-    const result = deduplicateBatch(tracks);
-    expect(result).toHaveLength(2);
-    expect(result[0].title).toBe('A');
-    expect(result[1].title).toBe('B');
-  });
-
-  it('passes through tracks with null hash without deduplication', () => {
-    const tracks = [
-      { title: 'No-hash-1', hash: null },
-      { title: 'No-hash-2', hash: null },
-      { title: 'Has-hash', hash: 'h1' },
-    ];
-    // Both null-hash tracks survive because the guard returns true for !hash
-    expect(deduplicateBatch(tracks)).toHaveLength(3);
-  });
-
-  it('handles a batch where every track is a duplicate', () => {
-    const tracks = [
-      { title: 'A', hash: 'h1' },
-      { title: 'A', hash: 'h1' },
-      { title: 'A', hash: 'h1' },
-    ];
-    expect(deduplicateBatch(tracks)).toHaveLength(1);
-  });
-
-  it('handles an empty batch', () => {
-    expect(deduplicateBatch([])).toHaveLength(0);
+  it('counts files while saving them', () => {
+    expect(scanProgressLabel({ current: 3, total: 40, phase: 'saving' })).toBe('Saving... 3/40');
   });
 });
 
@@ -331,10 +230,10 @@ describe('useLocalScanner — upsert payload contains audio format fields', () =
   });
 });
 
-// ─── Hash load pagination ─────────────────────────────────────────────────────
+// ─── Row load pagination ─────────────────────────────────────────────────────
 
 /**
- * Mirrors the pagination logic that loads all existing hashes.
+ * Mirrors the pagination logic that loads all existing rows.
  * hasMore = (result.data.length === HASH_PAGE_SIZE)
  */
 const HASH_PAGE_SIZE = 1000;

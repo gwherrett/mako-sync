@@ -67,6 +67,7 @@ npm run agents:fix       # Auto-fix violations
 - `downloadProcessor.service.ts` - Multi-format SuperGenre tag writing; `writeTagsInPlace()` parses each file once to skip those whose Grouping already matches; `writeSuperGenreTag()` dispatches by extension to the MP3 (ID3) or FLAC (Vorbis Comment) writer
 - `id3TagWriter.ts` - Browser-native ID3v2.2/2.3/2.4 writer; `writeId3GroupingTag(buffer, superGenre)` patches only the Grouping (TIT1) frame and keeps every other frame (Serato GEOB, TBPM, TKEY, TXXX, ...) and the audio byte for byte. Tags it can't patch safely throw `UNPATCHABLE_ID3_TAG_ERROR` and are left untouched; never fall back to rebuilding the tag
 - `flacTagWriter.ts` - Browser-native FLAC Vorbis Comment writer; `writeFlacGroupingTag(buffer, superGenre)` parses FLAC metadata blocks, updates/creates the VORBIS_COMMENT block, and returns a new Blob
+- `localScanPlan.ts` - Decides per file whether a local scan skips it, updates its row in place, or inserts it (see "Local File Identity" below)
 - `spotifyAuthManager.service.ts` - Spotify connection management (singleton via `getInstance()`)
 - `sessionCache.service.ts` - Auth session caching with timeouts
 - `tokenPersistenceGateway.service.ts` - Guards queries against stale tokens after refresh events; tracks `sessionVerified` to skip redundant `setSession` calls on subsequent auth events (e.g. visibility-triggered SIGNED_IN)
@@ -121,6 +122,9 @@ Track matching relies on normalized metadata. The `NormalizationService` handles
 - Case folding, accent removal
 - Feature artist extraction ("feat.", "ft.")
 - Mix/version extraction from parentheses
+
+### Local File Identity
+A `local_mp3s` row is identified by `hash`, a SHA-256 of the **audio only** (`src/utils/audioFingerprint.ts`), so a tag edit in MediaMonkey or Step 5 keeps the row and its id. That matters because `track_matches.mp3_id` cascades on delete: a new row for a re-tagged file orphans its matches, and deleting the old row deletes them. `content_hash` (whole file) tells a rescan that the tags changed. Never key a row on `file_path`: it holds only the filename, and different files share names. Rows with `content_hash` NULL predate MAK-235 and are moved to the new fingerprints by the next scan.
 
 ### Concurrent DB Query Contention
 Long-running scan operations (hash loading, batch upserts) compete with UI table queries on the same Supabase connection pool. When a scan starts, suppress in-flight UI queries by aborting their `AbortController` and skipping new fetches until the scan finishes. See `isScanInProgress` prop in `LocalTracksTable` and `onScanningChange` in `FileUploadScanner`.

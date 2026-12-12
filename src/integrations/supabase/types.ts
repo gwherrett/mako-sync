@@ -58,6 +58,7 @@ export type Database = {
           bitrate: number | null
           bpm: number | null
           comment: string | null
+          content_hash: string | null
           core_title: string | null
           created_at: string | null
           date_added: string | null
@@ -89,6 +90,7 @@ export type Database = {
           bitrate?: number | null
           bpm?: number | null
           comment?: string | null
+          content_hash?: string | null
           core_title?: string | null
           created_at?: string | null
           date_added?: string | null
@@ -120,6 +122,7 @@ export type Database = {
           bitrate?: number | null
           bpm?: number | null
           comment?: string | null
+          content_hash?: string | null
           core_title?: string | null
           created_at?: string | null
           date_added?: string | null
