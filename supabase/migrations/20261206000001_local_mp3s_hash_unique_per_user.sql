@@ -10,7 +10,7 @@
 --
 -- The old global constraint stays until the new scanner is live, because the old scanner
 -- upserts with onConflict 'hash' and fails without it. It is dropped by
--- supabase/post-deploy/20261206000002_drop_global_local_mp3s_hash_unique.sql, applied after
+-- 20261206000002_drop_global_local_mp3s_hash_unique.sql, applied after
 -- the deploy.
 
 ALTER TABLE public.local_mp3s
