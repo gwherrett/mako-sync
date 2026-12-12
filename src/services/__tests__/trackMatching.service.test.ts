@@ -504,6 +504,25 @@ describe('TrackMatchingService', () => {
       expect(missing).toHaveLength(0);
     });
 
+    it('does not list side headings or index titles as missing', async () => {
+      mockLocalTracks([]);
+
+      const tracklist = [
+        { position: '', title: 'This Side' },                      // saved before pull sync kept type_
+        { position: 'A1', title: 'Track A' },
+        { position: '', title: 'Other Side', type_: 'heading' },
+        { position: '', title: 'Medley', type_: 'index' },
+        { position: 'B1', title: 'Track B', type_: 'track' },
+      ];
+
+      const { missing } = await TrackMatchingService.matchTracklistAgainstLocal('user-1', tracklist, 'Artist');
+
+      expect(missing).toEqual([
+        { position: 'A1', title: 'Track A' },
+        { position: 'B1', title: 'Track B' },
+      ]);
+    });
+
     it('matches via core title when Discogs track has a different mix suffix', async () => {
       mockLocalTracks([
         { id: '1', title: 'Acid Rain (Original Mix)', artist: 'Objekt', primary_artist: 'Objekt', album: 'Flatland', genre: 'Techno', file_path: '/music/acid.mp3' },
@@ -557,6 +576,63 @@ describe('TrackMatchingService', () => {
 
       expect(matched).toHaveLength(0);
       expect(missing).toHaveLength(2);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // fetchVinylTracks
+  // ---------------------------------------------------------------------------
+
+  describe('fetchVinylTracks', () => {
+    /** physical_media query stand-in: records filter calls and resolves with `rows`. */
+    function mockPhysicalMedia(rows: unknown[]): QueryCall[] {
+      const calls: QueryCall[] = [];
+      vi.mocked(supabase.from).mockImplementation(((table: string) => {
+        const builder: Record<string, unknown> = {};
+        for (const method of ['select', 'eq', 'not']) {
+          builder[method] = (...args: unknown[]) => {
+            calls.push({ table, method, args });
+            return builder;
+          };
+        }
+        builder.then = (resolve: (r: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve);
+        return builder;
+      }) as unknown as typeof supabase.from);
+      return calls;
+    }
+
+    function record(id: string, tracklist: unknown[] | null) {
+      return { id, title: `Record ${id}`, artist: 'Artist', super_genre: 'House', tracklist };
+    }
+
+    it('flattens tracks, skipping side headings and index titles, and keeps the raw tracklist index', async () => {
+      mockPhysicalMedia([
+        record('r1', [
+          { position: '', title: 'This Side' },
+          { position: 'A1', title: 'First' },
+          { position: '', title: 'Medley', type_: 'index' },
+          { position: 'B1', title: 'Second', type_: 'track' },
+        ]),
+        record('r2', null),
+      ]);
+
+      const { records, flat } = await TrackMatchingService.fetchVinylTracks('user-1');
+
+      expect(records).toHaveLength(2);
+      expect(flat).toEqual([
+        { recordId: 'r1', recordTitle: 'Record r1', recordArtist: 'Artist', super_genre: 'House', position: 'A1', title: 'First', trackIndex: 1 },
+        { recordId: 'r1', recordTitle: 'Record r1', recordArtist: 'Artist', super_genre: 'House', position: 'B1', title: 'Second', trackIndex: 3 },
+      ]);
+    });
+
+    it('filters by super genre unless it is "all"', async () => {
+      let calls = mockPhysicalMedia([]);
+      await TrackMatchingService.fetchVinylTracks('user-1', 'Techno');
+      expect(argsOf(calls, 'physical_media', 'eq')).toEqual([['user_id', 'user-1'], ['super_genre', 'Techno']]);
+
+      calls = mockPhysicalMedia([]);
+      await TrackMatchingService.fetchVinylTracks('user-1', 'all');
+      expect(argsOf(calls, 'physical_media', 'eq')).toEqual([['user_id', 'user-1']]);
     });
   });
 });

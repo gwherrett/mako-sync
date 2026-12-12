@@ -142,8 +142,16 @@ interface DiscogsCollectionItem {
   basic_information: DiscogsBasicInfo
 }
 
+// type_ is Discogs' 'track', 'heading' (a side name) or 'index' (a medley title). The app
+// uses it to skip entries that aren't tracks (src/utils/vinylTracklist.ts).
+interface SavedTracklistEntry {
+  position: string
+  title: string
+  type_: string | null
+}
+
 interface DiscogsEnrichedItem extends DiscogsCollectionItem {
-  _tracklist: Array<{ position: string; title: string }> | null
+  _tracklist: SavedTracklistEntry[] | null
   _country: string | null
   _lowest_price_cad: number | null
   _suggested_price_cad: number | null
@@ -344,13 +352,14 @@ async function pullFromDiscogs(
         }),
       ])
 
-      let tracklist: Array<{ position: string; title: string }> | null = null
+      let tracklist: SavedTracklistEntry[] | null = null
       let country: string | null = null
       if (releaseResp.ok) {
         const full = await releaseResp.json()
-        tracklist = full.tracklist?.map((t: { position: string; title: string }) => ({
+        tracklist = full.tracklist?.map((t: { position: string; title: string; type_?: string }) => ({
           position: t.position,
           title: t.title,
+          type_: t.type_ ?? null,
         })) ?? null
         country = full.country ?? null
       } else {

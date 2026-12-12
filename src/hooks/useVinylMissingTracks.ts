@@ -11,6 +11,7 @@ import {
   type LocalTrack,
 } from '@/services/trackMatchingEngine';
 import type { PhysicalMediaRecord } from '@/types/discogs';
+import { isVinylTrack } from '@/utils/vinylTracklist';
 
 interface VinylMissingTracksResult {
   matched: LocalTrack[];
@@ -44,7 +45,7 @@ export function useVinylMissingTracks(record: PhysicalMediaRecord | null): Vinyl
       const missing: { position: string; title: string }[] = [];
 
       for (const discogsTrack of record!.tracklist!) {
-        if (!discogsTrack.title) continue;
+        if (!isVinylTrack(discogsTrack)) continue;
 
         const normTitle = normalize(discogsTrack.title);
         const coreTitle = extractCoreTitle(discogsTrack.title);

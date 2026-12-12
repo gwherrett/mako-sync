@@ -9,6 +9,7 @@ import { useVinylMissingTracks } from '@/hooks/useVinylMissingTracks';
 import { usePhysicalMedia } from '@/hooks/usePhysicalMedia';
 import { useIsMobile } from '@/hooks/use-mobile';
 import type { PhysicalMediaRecord } from '@/types/discogs';
+import { isVinylTrack } from '@/utils/vinylTracklist';
 
 interface VinylDetailPanelProps {
   record: PhysicalMediaRecord | null;
@@ -56,6 +57,8 @@ export const VinylDetailPanel: React.FC<VinylDetailPanelProps> = ({ record, open
   }, [open, onClose]);
 
   if (!record) return null;
+
+  const trackCount = record.tracklist?.filter(isVinylTrack).length ?? 0;
 
   return (
     <Sheet open={open} onOpenChange={open => { if (!open) onClose(); }}>
@@ -118,14 +121,23 @@ export const VinylDetailPanel: React.FC<VinylDetailPanelProps> = ({ record, open
                 <div className="flex items-center justify-between mb-2">
                   <h3 className="font-semibold text-sm">Tracklist</h3>
                   {isMatching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-                  {!isMatching && record.tracklist.length > 0 && (
+                  {!isMatching && trackCount > 0 && (
                     <span className="text-xs text-muted-foreground">
-                      {matched.length}/{record.tracklist.length} in library
+                      {matched.length}/{trackCount} in library
                     </span>
                   )}
                 </div>
                 <div className="space-y-1">
                   {record.tracklist.map((t, i) => {
+                    // Side headings and index titles label the tracks under them; they aren't tracks
+                    if (!isVinylTrack(t)) {
+                      if (!t.title?.trim()) return null;
+                      return (
+                        <p key={i} className="text-xs font-medium text-muted-foreground pt-2 first:pt-0">
+                          {t.title}
+                        </p>
+                      );
+                    }
                     const isMissing = missing.some(m => m.position === t.position && m.title === t.title);
                     const isFound = !isMatching && !isMissing;
                     return (
