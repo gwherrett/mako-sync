@@ -14,6 +14,10 @@
  *   reported, not guessed. The filename alone isn't proof either (the row's file may just be in
  *   a folder this scan didn't include), so the scanner confirms each one with isSameRecording
  *   once it has read the file's tags.
+ *
+ * Rows whose `hash` equals their `content_hash` are matched by filename in the same way. Their
+ * file's audio couldn't be found (see audioFingerprint), so it was hashed whole, and a tag edit
+ * changes its `hash` just as it did before MAK-235.
  */
 
 export interface ExistingRow {
@@ -21,7 +25,18 @@ export interface ExistingRow {
   hash: string | null;
   content_hash: string | null;
   file_path: string;
+  /** What isSameRecording compares. Without them, a row is never reported as a leftover. */
+  duration_seconds?: number | null;
+  normalized_title?: string | null;
+  normalized_artist?: string | null;
 }
+
+/**
+ * The content_hash of a new row whose tags couldn't be read. It never equals a real hash, so
+ * the next scan reads the file's tags again, and unlike NULL it doesn't mark the row as one
+ * from before MAK-235.
+ */
+export const TAGS_UNREAD_CONTENT_HASH = 'tags-unreadable';
 
 export interface FingerprintedFile {
   name: string;
@@ -47,7 +62,7 @@ export type FileAction =
 export interface UnplacedFile {
   file: number;
   name: string;
-  /** Legacy rows with the same filename that the scan couldn't choose between. */
+  /** Rows with the same filename that the scan couldn't choose between. */
   candidateRowIds: string[];
 }
 
@@ -59,16 +74,30 @@ export interface StaleRow {
 export interface ScanPlan {
   /** One action per file, in the same order as the files. */
   actions: FileAction[];
-  /** Files inserted as new rows although legacy rows with the same filename exist. */
+  /** Files inserted as new rows although rows with the same filename could be theirs. */
   unplaced: UnplacedFile[];
   /**
-   * Legacy rows that no file claimed, though a file with their filename was found and placed:
-   * most likely left behind by a re-tag before MAK-235. Reported, never deleted here.
+   * Rows that no file claimed, though a file with their filename and the same recording was
+   * found and kept its own row: most likely left behind by a re-tag before MAK-235. Reported,
+   * never deleted here.
    */
   staleRows: StaleRow[];
 }
 
 const isLegacy = (row: ExistingRow): boolean => row.content_hash === null;
+
+/**
+ * Whether a tag edit changes the row's hash, so the scan has to find its file by filename:
+ * a row from before MAK-235, or one whose file was hashed whole.
+ */
+const matchesByName = (row: ExistingRow): boolean =>
+  isLegacy(row) || (row.hash !== null && row.hash === row.content_hash);
+
+const summaryOf = (row: ExistingRow): RecordingSummary => ({
+  duration_seconds: row.duration_seconds ?? null,
+  normalized_title: row.normalized_title ?? null,
+  normalized_artist: row.normalized_artist ?? null,
+});
 
 function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
   const groups = new Map<string, T[]>();
@@ -160,7 +189,7 @@ export function planLocalScan(rows: ExistingRow[], files: FingerprintedFile[]): 
     audioOwners.set(file.audioHash, index);
 
     const sameName = rowsByName.get(file.name) ?? [];
-    const candidates = sameName.filter((row) => isLegacy(row) && !claimedRows.has(row.id));
+    const candidates = sameName.filter((row) => matchesByName(row) && !claimedRows.has(row.id));
     const onlyRow = sameName.length === 1 ? sameName[0] : undefined;
     const onlyFile = pendingByName.get(file.name)?.length === 1;
 
@@ -176,18 +205,29 @@ export function planLocalScan(rows: ExistingRow[], files: FingerprintedFile[]): 
     }
   }
 
-  // Legacy rows left over whose filename belongs to a file this scan placed.
-  const placedNames = new Set(
-    files.filter((_, index) => actions[index]?.kind !== 'insert').map((file) => file.name)
-  );
+  // Rows left over whose filename belongs to a file that kept its own row in this scan. Only
+  // those with the same recording as that row: a same-named row for a different song is most
+  // likely a file in a folder this scan didn't include.
+  const rowsById = new Map(rows.map((row) => [row.id, row]));
+  const placedRowsByName = new Map<string, ExistingRow[]>();
+  files.forEach((file, index) => {
+    const action = actions[index];
+    const row = action && 'rowId' in action ? rowsById.get(action.rowId) : undefined;
+    if (!row) return;
+    const placed = placedRowsByName.get(file.name);
+    if (placed) placed.push(row);
+    else placedRowsByName.set(file.name, [row]);
+  });
   const unplacedCandidates = new Set(unplaced.flatMap((u) => u.candidateRowIds));
   const staleRows = rows
     .filter(
       (row) =>
-        isLegacy(row) &&
+        matchesByName(row) &&
         !claimedRows.has(row.id) &&
         !unplacedCandidates.has(row.id) &&
-        placedNames.has(row.file_path)
+        (placedRowsByName.get(row.file_path) ?? []).some((placed) =>
+          isSameRecording(summaryOf(row), summaryOf(placed))
+        )
     )
     .map((row) => ({ rowId: row.id, file_path: row.file_path }));
 
@@ -206,20 +246,20 @@ export const SAME_RECORDING_DURATION_TOLERANCE_S = 1;
 
 /**
  * Whether a row matched only by filename describes the same recording as the scanned file.
- * Duration is the strongest check, since tag edits never change it. Without a duration on both
- * sides, the normalized title and artist must both match. Anything less is not a match: the
- * file is added as new and reported, rather than overwriting another song's row and its matches.
+ * With a duration on both sides, it must agree (tag edits never change it), and so must the
+ * normalized title or the artist: two different songs can easily be the same length. Without
+ * a duration, the title and the artist must both match. Anything less is not a match: the file
+ * is added as new and reported, rather than overwriting another song's row and its matches.
  */
 export function isSameRecording(row: RecordingSummary, file: RecordingSummary): boolean {
+  const sameTitle = !!row.normalized_title && row.normalized_title === file.normalized_title;
+  const sameArtist = !!row.normalized_artist && row.normalized_artist === file.normalized_artist;
   if (row.duration_seconds != null && file.duration_seconds != null) {
-    return Math.abs(row.duration_seconds - file.duration_seconds) <= SAME_RECORDING_DURATION_TOLERANCE_S;
+    const sameLength =
+      Math.abs(row.duration_seconds - file.duration_seconds) <= SAME_RECORDING_DURATION_TOLERANCE_S;
+    return sameLength && (sameTitle || sameArtist);
   }
-  return (
-    !!row.normalized_title &&
-    !!row.normalized_artist &&
-    row.normalized_title === file.normalized_title &&
-    row.normalized_artist === file.normalized_artist
-  );
+  return sameTitle && sameArtist;
 }
 
 export interface ScanPlanCounts {
@@ -244,7 +284,7 @@ export type TagReadResult = { ok: boolean; summary: RecordingSummary } | null;
 
 export type WriteDecision =
   | { write: 'update'; rowId: string }
-  /** keepRetrying: leave content_hash empty so the next scan reads the tags again. */
+  /** keepRetrying: store TAGS_UNREAD_CONTENT_HASH so the next scan reads the tags again. */
   | { write: 'insert'; keepRetrying: boolean; notSameRecordingAs?: string }
   | { write: 'skip'; reason: 'unreadable' | 'tags-unreadable' };
 
@@ -253,7 +293,7 @@ export type WriteDecision =
  *
  * A failed tag read never overwrites a row: the row keeps its metadata and its old
  * content_hash, so the next scan tries again. A new file whose tags can't be read is still
- * added, without a content_hash, for the same reason.
+ * added, with TAGS_UNREAD_CONTENT_HASH, for the same reason.
  */
 export function decideWrite(
   action: Extract<FileAction, { kind: 'update' | 'insert' }>,

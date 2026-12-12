@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  TAGS_UNREAD_CONTENT_HASH,
   countActions,
   decideWrite,
   isSameRecording,
@@ -26,6 +27,14 @@ const legacy = (id: string, file_path: string, whole: string | null): ExistingRo
 });
 
 const file = (name: string, audioHash: string, fileHash: string): FingerprintedFile => ({ name, audioHash, fileHash });
+
+/** A row with what isSameRecording compares. */
+const withRecording = (
+  existing: ExistingRow,
+  duration_seconds: number | null,
+  normalized_title = 'title',
+  normalized_artist = 'artist'
+): ExistingRow => ({ ...existing, duration_seconds, normalized_title, normalized_artist });
 
 describe('planLocalScan: rows on the new fingerprints', () => {
   it('skips a file whose tags have not changed', () => {
@@ -104,6 +113,24 @@ describe('planLocalScan: legacy rows (before MAK-235)', () => {
     expect(plan.actions).toEqual([{ kind: 'insert' }]);
   });
 
+  it('matches by filename a row whose file was hashed whole, since a tag edit changes its hash', () => {
+    const plan = planLocalScan([row('r1', 'a.mp3', 'X1', 'X1')], [file('a.mp3', 'X2', 'X2')]);
+    expect(plan.actions).toEqual([{ kind: 'update', rowId: 'r1', matchedBy: 'filename' }]);
+  });
+
+  it('does not offer a new row whose tags could not be read by filename', () => {
+    const rows = [row('r1', 'a.mp3', 'X', TAGS_UNREAD_CONTENT_HASH)];
+    const plan = planLocalScan(rows, [file('a.mp3', 'A', 'A2')]);
+    expect(plan.actions).toEqual([{ kind: 'insert' }]);
+    expect(plan.unplaced).toEqual([]);
+    expect(plan.staleRows).toEqual([]);
+  });
+
+  it('reads the tags again of a row whose tags could not be read', () => {
+    const plan = planLocalScan([row('r1', 'a.mp3', 'A', TAGS_UNREAD_CONTENT_HASH)], [file('a.mp3', 'A', 'A1')]);
+    expect(plan.actions).toEqual([{ kind: 'update', rowId: 'r1', matchedBy: 'audio' }]);
+  });
+
   it('prefers the hash match: a legacy row matched by hash is not offered by filename', () => {
     const rows = [legacy('r1', 'a.mp3', 'A1')];
     const plan = planLocalScan(rows, [file('a.mp3', 'A', 'A1'), file('a.mp3', 'B', 'B1')]);
@@ -112,10 +139,30 @@ describe('planLocalScan: legacy rows (before MAK-235)', () => {
 
   it('reports a duplicate row left behind by a re-tag before MAK-235, without touching it', () => {
     // r1 is the stale copy, r2 the row the last scan inserted for the re-tagged file
-    const rows = [legacy('r1', 'a.mp3', 'OLD'), legacy('r2', 'a.mp3', 'A2')];
+    const rows = [
+      withRecording(legacy('r1', 'a.mp3', 'OLD'), 200, 'title', 'old artist'),
+      withRecording(legacy('r2', 'a.mp3', 'A2'), 200),
+    ];
     const plan = planLocalScan(rows, [file('a.mp3', 'A', 'A2')]);
     expect(plan.actions).toEqual([{ kind: 'migrate', rowId: 'r2' }]);
     expect(plan.staleRows).toEqual([{ rowId: 'r1', file_path: 'a.mp3' }]);
+  });
+
+  it('does not report a same-named row for a different recording', () => {
+    // r1 is another song called a.mp3, in a folder this scan didn't include
+    const rows = [
+      withRecording(legacy('r1', 'a.mp3', 'OTHER'), 95, 'intro', 'band a'),
+      withRecording(legacy('r2', 'a.mp3', 'A2'), 200),
+    ];
+    const plan = planLocalScan(rows, [file('a.mp3', 'A', 'A2')]);
+    expect(plan.actions).toEqual([{ kind: 'migrate', rowId: 'r2' }]);
+    expect(plan.staleRows).toEqual([]);
+  });
+
+  it('does not report a same-named row when the recordings are unknown', () => {
+    const rows = [legacy('r1', 'a.mp3', 'OLD'), legacy('r2', 'a.mp3', 'A2')];
+    const plan = planLocalScan(rows, [file('a.mp3', 'A', 'A2')]);
+    expect(plan.staleRows).toEqual([]);
   });
 
   it('does not report rows for files outside this scan', () => {
@@ -200,8 +247,13 @@ const recording = (
 ): RecordingSummary => ({ duration_seconds, normalized_title, normalized_artist });
 
 describe('isSameRecording', () => {
-  it('matches when the durations agree, whatever the tags say', () => {
-    expect(isSameRecording(recording(213.4), recording(213.9, 'new title', 'new artist'))).toBe(true);
+  it('matches when the durations agree and so does the title or the artist', () => {
+    expect(isSameRecording(recording(213.4), recording(213.9, 'title', 'new artist'))).toBe(true);
+    expect(isSameRecording(recording(213.4), recording(213.9, 'new title', 'artist'))).toBe(true);
+  });
+
+  it('does not match a different song of the same length', () => {
+    expect(isSameRecording(recording(92), recording(92.5, 'other title', 'other artist'))).toBe(false);
   });
 
   it('does not match when the durations differ by more than a second', () => {

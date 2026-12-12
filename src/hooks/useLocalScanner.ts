@@ -9,6 +9,7 @@ import { extractMetadataBatchWithStatus } from '@/services/metadataExtractor';
 import { withTimeout } from '@/utils/promiseUtils';
 import { fingerprintFile, type FileFingerprint } from '@/utils/audioFingerprint';
 import {
+  TAGS_UNREAD_CONTENT_HASH,
   countActions,
   decideWrite,
   planLocalScan,
@@ -171,7 +172,7 @@ export const useLocalScanner = (onScanComplete?: () => void) => {
       const wholeFileOnly = scanned.filter(s => !s.fingerprint.audioOnly).map(s => s.file.name);
       if (wholeFileOnly.length > 0) {
         console.warn(
-          `⚠️ ${wholeFileOnly.length} files couldn't be read as MP3, FLAC or M4A, so a tag edit will add a new row for them:`,
+          `⚠️ ${wholeFileOnly.length} files couldn't be read as MP3, FLAC or M4A, so after a tag edit the scan can only find their row by filename:`,
           wholeFileOnly
         );
       }
@@ -288,8 +289,8 @@ export const useLocalScanner = (onScanComplete?: () => void) => {
           if (decision.write === 'update') {
             updates.push({ ...record, id: decision.rowId });
           } else {
-            // No content_hash means the next scan reads this file's tags again.
-            inserts.push(decision.keepRetrying ? { ...record, content_hash: null } : record);
+            // This content_hash never matches the file, so the next scan reads its tags again.
+            inserts.push(decision.keepRetrying ? { ...record, content_hash: TAGS_UNREAD_CONTENT_HASH } : record);
             if (decision.keepRetrying) tagsUnreadable.push(file.name);
             if (decision.notSameRecordingAs) {
               notSameRecording.push({ file: file.name, existingRowId: decision.notSameRecordingAs });
@@ -332,7 +333,7 @@ export const useLocalScanner = (onScanComplete?: () => void) => {
       }
       if (plan.staleRows.length > 0) {
         console.warn(
-          `⚠️ ${plan.staleRows.length} rows look like leftovers from a re-tag before this fix. They were not changed; check them before deleting, since deleting a row deletes its matches:`
+          `⚠️ ${plan.staleRows.length} rows have the same filename and recording as a file that kept its own row, so they may be leftovers from an earlier re-tag. They were not changed; check them before deleting, since deleting a row deletes its matches:`
         );
         console.table(plan.staleRows);
       }
