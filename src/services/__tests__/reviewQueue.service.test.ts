@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   ReviewQueueService,
+  mergeBySource,
   queueFilterOptions,
   queueTrackKey,
   queueTrackRef,
@@ -69,7 +70,7 @@ describe('ReviewQueueService', () => {
   });
 
   describe('getQueue', () => {
-    it('returns rows from both sources for All, each with its source, Spotify first', async () => {
+    it('returns rows from both sources for All, each with its source', async () => {
       const calls = mockSupabase(LIBRARY);
 
       const queue = await ReviewQueueService.getQueue('user-1');
@@ -179,6 +180,44 @@ describe('ReviewQueueService', () => {
       expect(argsOf(queriesOn(calls, 'track_matches', 'delete')[0], 'eq')).toEqual([['id', 'tm1']]);
       expect(argsOf(queriesOn(calls, 'vinyl_track_matches', 'delete')[0], 'eq')).toEqual([['id', 'vm1']]);
     });
+  });
+});
+
+describe('mergeBySource', () => {
+  const s = (id: string, artist: string, title: string) =>
+    ({ source: 'spotify' as const, spotifyTrack: spotify(id, title, artist), localTrack: null as never, trackMatchId: null });
+  const v = (trackIndex: number, artist: string, title: string) => ({
+    source: 'vinyl' as const,
+    vinylTrack: {
+      recordId: 'r', recordTitle: 'R', recordArtist: artist, coverImageUrl: null, super_genre: null,
+      position: 'A1', title, trackIndex,
+    },
+    localTrack: null as never,
+    trackMatchId: null,
+  });
+  const keys = (rows: { source: string }[]) => rows.map(row => queueTrackKey(queueTrackRef(row as never)));
+
+  it('mixes the sources by artist, then title, ignoring case and accents', () => {
+    const merged = mergeBySource<ReturnType<typeof s> | ReturnType<typeof v>>(
+      [s('1', 'Moodymann', 'Shades'), s('2', 'aphex twin', 'Xtal')],
+      [v(0, 'Âphex Twin', 'Ageispolis'), v(1, 'Kerri Chandler', 'Rain')]
+    );
+    expect(keys(merged)).toEqual(['vinyl:r:0', 'spotify:2', 'vinyl:r:1', 'spotify:1']);
+  });
+
+  it('keeps Spotify first on a tie', () => {
+    const merged = mergeBySource<ReturnType<typeof s> | ReturnType<typeof v>>(
+      [s('1', 'Kerri Chandler', 'Rain')],
+      [v(0, 'Kerri Chandler', 'rain')]
+    );
+    expect(keys(merged)).toEqual(['spotify:1', 'vinyl:r:0']);
+  });
+
+  it('keeps one source in its own order', () => {
+    const spotifyOnly = [s('1', 'Zed', 'B'), s('2', 'Abe', 'A')];
+    expect(mergeBySource(spotifyOnly, [])).toBe(spotifyOnly);
+    const vinylOnly = [v(1, 'Zed', 'B'), v(0, 'Abe', 'A')];
+    expect(mergeBySource([], vinylOnly)).toBe(vinylOnly);
   });
 });
 

@@ -143,10 +143,34 @@ function tag<T extends object, K extends TrackSource>(source: K) {
   return (row: T): Tagged<T, K> => ({ ...row, source });
 }
 
+type QueueRow = QueueReviewItem | QueueAutoConfirmed | QueueConfirmedMissing;
+
+const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+
+function artistAndTitle(row: QueueRow): [string, string] {
+  return row.source === 'spotify'
+    ? [row.spotifyTrack.artist, row.spotifyTrack.title]
+    : [row.vinylTrack.recordArtist, row.vinylTrack.title];
+}
+
+/**
+ * Rows from both sources, by artist then title, ignoring case and accents. Without this every
+ * Spotify row would come before the first vinyl row, so a page of 50 would show one source only.
+ * An artist's likes and record tracks also end up side by side. The sort is stable, so ties keep
+ * Spotify first.
+ */
+export function mergeBySource<R extends QueueRow>(spotify: R[], vinyl: R[]): R[] {
+  if (spotify.length === 0) return vinyl;
+  if (vinyl.length === 0) return spotify;
+  const keyed = [...spotify, ...vinyl].map(row => ({ row, key: artistAndTitle(row) }));
+  keyed.sort((a, b) => collator.compare(a.key[0], b.key[0]) || collator.compare(a.key[1], b.key[1]));
+  return keyed.map(({ row }) => row);
+}
+
 export class ReviewQueueService {
   /**
-   * The review queue for the filters: Spotify rows first, then vinyl rows. Local tracks are
-   * loaded once and shared by both sources.
+   * The review queue for the filters. One source keeps its own order; with both, rows are
+   * merged by artist and title (`mergeBySource`). Local tracks are loaded once and shared.
    */
   static async getQueue(userId: string, filters: ReviewQueueFilters = {}): Promise<ReviewQueue> {
     const sources = sourcesFor(filters.source);
@@ -162,18 +186,18 @@ export class ReviewQueueService {
     ]);
 
     return {
-      autoConfirmed: [
-        ...(spotify?.autoConfirmed.map(tag<AutoConfirmedMatch, 'spotify'>('spotify')) ?? []),
-        ...(vinyl?.autoConfirmed.map(tag<VinylAutoConfirmedMatch, 'vinyl'>('vinyl')) ?? []),
-      ],
-      toReview: [
-        ...(spotify?.toReview.map(tag<ReviewItem, 'spotify'>('spotify')) ?? []),
-        ...(vinyl?.toReview.map(tag<VinylReviewItem, 'vinyl'>('vinyl')) ?? []),
-      ],
-      confirmedMissing: [
-        ...(spotify?.confirmedMissing.map(tag<ConfirmedMissingTrack, 'spotify'>('spotify')) ?? []),
-        ...(vinyl?.confirmedMissing.map(tag<VinylConfirmedMissingTrack, 'vinyl'>('vinyl')) ?? []),
-      ],
+      autoConfirmed: mergeBySource<QueueAutoConfirmed>(
+        spotify?.autoConfirmed.map(tag<AutoConfirmedMatch, 'spotify'>('spotify')) ?? [],
+        vinyl?.autoConfirmed.map(tag<VinylAutoConfirmedMatch, 'vinyl'>('vinyl')) ?? []
+      ),
+      toReview: mergeBySource<QueueReviewItem>(
+        spotify?.toReview.map(tag<ReviewItem, 'spotify'>('spotify')) ?? [],
+        vinyl?.toReview.map(tag<VinylReviewItem, 'vinyl'>('vinyl')) ?? []
+      ),
+      confirmedMissing: mergeBySource<QueueConfirmedMissing>(
+        spotify?.confirmedMissing.map(tag<ConfirmedMissingTrack, 'spotify'>('spotify')) ?? [],
+        vinyl?.confirmedMissing.map(tag<VinylConfirmedMissingTrack, 'vinyl'>('vinyl')) ?? []
+      ),
       localTracks,
     };
   }
