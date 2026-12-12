@@ -1,22 +1,31 @@
 import { describe, it, expect } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { AutoConfirmedSummary } from '@/components/ReviewMatches/AutoConfirmedSummary';
 import { ReviewQueueTable } from '@/components/ReviewMatches/ReviewQueueTable';
 import {
   candidateMatchMethod,
+  countBySource,
   getRowActions,
   getTierBadge,
   localTrackTitle,
+  parseSourceFilter,
+  queueRowDisplay,
+  queueRowKey,
   searchLocalTracks,
+  sourceBreakdown,
   splitByCandidate,
 } from '@/components/ReviewMatches/reviewQueue.utils';
-import type { ReviewItem } from '@/services/manualMatch.service';
+import type { QueueAutoConfirmed, QueueReviewItem } from '@/services/reviewQueue.service';
+import type { VinylFlatTrack } from '@/services/trackMatching.service';
 import type { LocalTrack, SpotifyTrack } from '@/services/trackMatchingEngine';
 
 /**
- * Tests for the review queue table (MAK-180). The suite runs without a DOM, so rows are
- * rendered to static markup and the per-row logic is tested through its pure helpers.
+ * Tests for the review queue table (MAK-180, MAK-223). The suite runs without a DOM, so rows
+ * are rendered to static markup and the per-row logic is tested through its pure helpers.
  */
+
+type ReviewItem = QueueReviewItem;
 
 function spotify(id: string, title: string, artist: string): SpotifyTrack {
   return {
@@ -29,13 +38,22 @@ function local(id: string, title: string | null, artist: string | null): LocalTr
   return { id, title, artist, primary_artist: artist, album: 'Local Album', genre: null, file_path: `${id}.mp3` };
 }
 
+function vinyl(trackIndex: number, title: string, coverImageUrl: string | null = 'https://img/cover.jpg'): VinylFlatTrack {
+  return {
+    recordId: 'rec-1', recordTitle: 'Atmospheric Beats', recordArtist: 'Kerri Chandler', coverImageUrl,
+    super_genre: 'House', position: `A${trackIndex}`, title, trackIndex,
+  };
+}
+
 const coreTitleItem: ReviewItem = {
+  source: 'spotify',
   spotifyTrack: spotify('s2', 'Rain (Remastered)', 'Kerri Chandler'),
   candidate: local('m2', 'Rain', 'Kerri Chandler'),
   tier: 2,
   rejectedMp3Ids: [],
 };
 const fuzzyItem: ReviewItem = {
+  source: 'spotify',
   spotifyTrack: spotify('s3', 'Bar A Thym', 'Kerri Chandler'),
   candidate: local('m3', 'Bar A Thyme', 'Kerri Chandler'),
   tier: 3,
@@ -43,6 +61,7 @@ const fuzzyItem: ReviewItem = {
   rejectedMp3Ids: [],
 };
 const noMatchItem: ReviewItem = {
+  source: 'spotify',
   spotifyTrack: spotify('s4', 'Atmosphere', 'Kerri Chandler'),
   candidate: null,
   tier: null,
@@ -50,13 +69,13 @@ const noMatchItem: ReviewItem = {
 };
 
 /** The markup of each body row, keyed by its data-tier attribute. */
-function renderRows(items: ReviewItem[], pendingIds: string[] = []): Record<string, string> {
+function renderRows(items: ReviewItem[], pendingKeys: string[] = []): Record<string, string> {
   const noop = () => {};
   const html = renderToStaticMarkup(
     <ReviewQueueTable
       items={items}
       localTracks={[]}
-      pendingIds={new Set(pendingIds)}
+      pendingKeys={new Set(pendingKeys)}
       onConfirm={noop}
       onPick={noop}
       onConfirmMissing={noop}
@@ -101,7 +120,7 @@ describe('ReviewQueueTable — buttons per tier', () => {
   });
 
   it('disables every button on a row while its decision is saving', () => {
-    const pending = renderRows([coreTitleItem, noMatchItem], ['s2']);
+    const pending = renderRows([coreTitleItem, noMatchItem], ['spotify:s2']);
     expect(pending['2'].match(/<button[^>]*\sdisabled=""/g)).toHaveLength(3);
     expect(pending['none']).not.toMatch(/<button[^>]*\sdisabled=""/);
   });
@@ -242,5 +261,169 @@ describe('splitByCandidate', () => {
 
     expect(potentialMatches.map(item => item.spotifyTrack.id)).toEqual(['s2', 's3']);
     expect(noCandidate.map(item => item.spotifyTrack.id)).toEqual([noMatchItem.spotifyTrack.id]);
+  });
+});
+
+const vinylItem: ReviewItem = {
+  source: 'vinyl',
+  vinylTrack: vinyl(2, 'Bar A Thym'),
+  candidate: local('m7', 'Bar A Thyme', 'Kerri Chandler'),
+  tier: 3,
+  similarity: 90,
+  rejectedMp3Ids: [],
+};
+
+/** The markup of each body row, keyed by its data-source attribute. */
+function rowsBySource(html: string): Record<string, string> {
+  const rows: Record<string, string> = {};
+  for (const [row, source] of html.matchAll(/<tr[^>]*data-source="([^"]+)"[^>]*>.*?<\/tr>/gs)) rows[source] = row;
+  return rows;
+}
+
+function renderMixed(pendingKeys: string[] = []) {
+  const noop = () => {};
+  return rowsBySource(
+    renderToStaticMarkup(
+      <ReviewQueueTable
+        items={[coreTitleItem, vinylItem]}
+        localTracks={[]}
+        pendingKeys={new Set(pendingKeys)}
+        onConfirm={noop}
+        onPick={noop}
+        onConfirmMissing={noop}
+      />
+    )
+  );
+}
+
+describe('ReviewQueueTable — Spotify and vinyl rows together (MAK-223)', () => {
+  const rows = renderMixed();
+
+  it('badges each row with its source', () => {
+    expect(rows.spotify).toMatch(/data-source="spotify"[^>]*>.*Spotify/s);
+    expect(rows.vinyl).toMatch(/data-source="vinyl"[^>]*>.*Vinyl/s);
+  });
+
+  it('shows a vinyl row by record artist, position, record title and track title, with the cover', () => {
+    expect(rows.vinyl).toContain('Bar A Thym');
+    expect(rows.vinyl).toContain('Kerri Chandler');
+    expect(rows.vinyl).toContain('A2 · Atmospheric Beats');
+    expect(rows.vinyl).toContain('src="https://img/cover.jpg"');
+  });
+
+  it('shows no cover on a Spotify row', () => {
+    expect(rows.spotify).not.toContain('<img');
+  });
+
+  it('offers the same buttons on a vinyl row', () => {
+    expect(buttonLabels(rows.vinyl)).toEqual(['Confirm', 'Reject', 'Confirm Missing']);
+  });
+
+  it('disables only the row whose track is saving, keyed across sources', () => {
+    const pending = renderMixed(['vinyl:rec-1:2']);
+    expect(pending.vinyl.match(/<button[^>]*\sdisabled=""/g)).toHaveLength(3);
+    expect(pending.spotify).not.toMatch(/<button[^>]*\sdisabled=""/);
+  });
+
+  it('shows a placeholder for a record with no cover', () => {
+    const noCover: ReviewItem = { ...vinylItem, vinylTrack: vinyl(2, 'Bar A Thym', null) };
+    const html = renderToStaticMarkup(
+      <ReviewQueueTable items={[noCover]} localTracks={[]} pendingKeys={new Set()} onConfirm={() => {}} onPick={() => {}} onConfirmMissing={() => {}} />
+    );
+    expect(html).not.toContain('<img');
+    expect(html).toContain('bg-muted');
+  });
+});
+
+describe('AutoConfirmedSummary', () => {
+  const matches: QueueAutoConfirmed[] = [
+    { source: 'spotify', spotifyTrack: spotify('s1', 'Rain', 'Kerri Chandler'), localTrack: local('m1', 'Rain', 'Kerri Chandler'), trackMatchId: 'tm1' },
+    { source: 'vinyl', vinylTrack: vinyl(1, 'Atmosphere'), localTrack: local('m2', 'Atmosphere', 'Kerri Chandler'), trackMatchId: 'tm2' },
+  ];
+
+  function render(open: boolean, breakdown: string | null = '1 Spotify · 1 Vinyl') {
+    return renderToStaticMarkup(
+      <AutoConfirmedSummary
+        matches={matches}
+        breakdown={breakdown}
+        open={open}
+        onOpenChange={() => {}}
+        limit={100}
+        onShowMore={() => {}}
+      />
+    );
+  }
+
+  it('gives the total and the count per source on its line', () => {
+    expect(render(false)).toContain('2 exact matches auto-confirmed');
+    expect(render(false)).toContain('(1 Spotify · 1 Vinyl)');
+  });
+
+  it('leaves the per-source counts off when one source is loaded', () => {
+    expect(render(false, null)).not.toContain('Spotify ·');
+  });
+
+  it('lists rows from both sources with their badges when open', () => {
+    const rows = rowsBySource(render(true));
+    expect(rows.spotify).toContain('Rain');
+    expect(rows.vinyl).toContain('A1 · Atmospheric Beats');
+  });
+});
+
+describe('source helpers', () => {
+  it('opens All for ?source=both, a missing value and anything unknown', () => {
+    expect(parseSourceFilter('both')).toBe('all');
+    expect(parseSourceFilter(null)).toBe('all');
+    expect(parseSourceFilter('cassette')).toBe('all');
+    expect(parseSourceFilter('all')).toBe('all');
+  });
+
+  it('opens Spotify and Vinyl from their own values', () => {
+    expect(parseSourceFilter('spotify')).toBe('spotify');
+    expect(parseSourceFilter('vinyl')).toBe('vinyl');
+  });
+
+  it('names a Spotify row by its title and artist, picking by its primary artist', () => {
+    const item: ReviewItem = {
+      source: 'spotify',
+      spotifyTrack: { ...spotify('s9', 'Atmosphere', 'A feat. B'), primary_artist: 'A' },
+      candidate: null,
+      tier: null,
+      rejectedMp3Ids: [],
+    };
+    expect(queueRowDisplay(item)).toEqual({
+      title: 'Atmosphere', artist: 'A feat. B', detail: null, coverImageUrl: null, preferredArtist: 'A',
+    });
+  });
+
+  it('names a vinyl row by track title and record artist, with position and record title', () => {
+    expect(queueRowDisplay(vinylItem)).toEqual({
+      title: 'Bar A Thym',
+      artist: 'Kerri Chandler',
+      detail: 'A2 · Atmospheric Beats',
+      coverImageUrl: 'https://img/cover.jpg',
+      preferredArtist: 'Kerri Chandler',
+    });
+  });
+
+  it('leaves an empty position out of a vinyl row', () => {
+    const item: ReviewItem = { ...vinylItem, vinylTrack: { ...vinyl(2, 'Bar A Thym'), position: '' } };
+    expect(queueRowDisplay(item).detail).toBe('Atmospheric Beats');
+  });
+
+  it('keys rows so a Spotify id and a record track never collide', () => {
+    expect(queueRowKey(coreTitleItem)).toBe('spotify:s2');
+    expect(queueRowKey(vinylItem)).toBe('vinyl:rec-1:2');
+  });
+
+  it('counts rows per source', () => {
+    expect(countBySource([coreTitleItem, fuzzyItem, vinylItem])).toEqual({ spotify: 2, vinyl: 1 });
+    expect(countBySource([])).toEqual({ spotify: 0, vinyl: 0 });
+  });
+
+  it('writes the per-source counts only when more than one source is loaded', () => {
+    expect(sourceBreakdown({ spotify: 40, vinyl: 17 }, ['spotify', 'vinyl'])).toBe('40 Spotify · 17 Vinyl');
+    expect(sourceBreakdown({ spotify: 0, vinyl: 3 }, ['spotify', 'vinyl'])).toBe('0 Spotify · 3 Vinyl');
+    expect(sourceBreakdown({ spotify: 40, vinyl: 0 }, ['spotify'])).toBeNull();
   });
 });

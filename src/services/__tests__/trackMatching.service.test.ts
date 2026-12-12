@@ -472,8 +472,8 @@ describe('TrackMatchingService', () => {
 
       expect(records).toHaveLength(2);
       expect(flat).toEqual([
-        { recordId: 'r1', recordTitle: 'Record r1', recordArtist: 'Artist', super_genre: 'House', position: 'A1', title: 'First', trackIndex: 1 },
-        { recordId: 'r1', recordTitle: 'Record r1', recordArtist: 'Artist', super_genre: 'House', position: 'B1', title: 'Second', trackIndex: 3 },
+        { recordId: 'r1', recordTitle: 'Record r1', recordArtist: 'Artist', coverImageUrl: null, super_genre: 'House', position: 'A1', title: 'First', trackIndex: 1 },
+        { recordId: 'r1', recordTitle: 'Record r1', recordArtist: 'Artist', coverImageUrl: null, super_genre: 'House', position: 'B1', title: 'Second', trackIndex: 3 },
       ]);
     });
 

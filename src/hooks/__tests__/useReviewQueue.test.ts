@@ -56,7 +56,7 @@ function spotifyItem(id: string): QueueReviewItem {
 
 function vinylTrack(recordId: string, trackIndex: number): VinylFlatTrack {
   return {
-    recordId, recordTitle: 'Record', recordArtist: 'Kerri Chandler', super_genre: 'House',
+    recordId, recordTitle: 'Record', recordArtist: 'Kerri Chandler', coverImageUrl: null, super_genre: 'House',
     position: `A${trackIndex + 1}`, title: `Side track ${trackIndex}`, trackIndex,
   };
 }

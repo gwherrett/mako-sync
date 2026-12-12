@@ -1,5 +1,81 @@
 import { TIER_MATCH_METHOD, type MatchMethod, type ReviewItem } from '@/services/manualMatch.service';
+import {
+  queueTrackKey,
+  queueTrackRef,
+  type QueueAutoConfirmed,
+  type QueueConfirmedMissing,
+  type QueueReviewItem,
+  type SourceFilter,
+  type TrackSource,
+} from '@/services/reviewQueue.service';
 import type { LocalTrack } from '@/services/trackMatchingEngine';
+
+export const SOURCE_LABEL: Record<TrackSource, string> = { spotify: 'Spotify', vinyl: 'Vinyl' };
+
+/** The Source filter's options, in the order the select lists them. */
+export const SOURCE_FILTER_OPTIONS: { value: SourceFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'spotify', label: SOURCE_LABEL.spotify },
+  { value: 'vinyl', label: SOURCE_LABEL.vinyl },
+];
+
+/**
+ * The Source filter a `?source=` value opens. Anything but `spotify` or `vinyl` opens All,
+ * including `both` from links made before the Source filter replaced the Both button.
+ */
+export function parseSourceFilter(value: string | null): SourceFilter {
+  return value === 'spotify' || value === 'vinyl' ? value : 'all';
+}
+
+type QueueRow = QueueReviewItem | QueueAutoConfirmed | QueueConfirmedMissing;
+
+/** How a queue row names its track, whichever source it comes from. */
+export interface QueueRowDisplay {
+  title: string;
+  artist: string;
+  /** Vinyl only: the track's position and the record title. */
+  detail: string | null;
+  /** Vinyl only: the record's cover. */
+  coverImageUrl: string | null;
+  /** The picker lists this artist's files first. */
+  preferredArtist: string;
+}
+
+export function queueRowDisplay(row: QueueRow): QueueRowDisplay {
+  if (row.source === 'spotify') {
+    const { title, artist, primary_artist } = row.spotifyTrack;
+    return { title, artist, detail: null, coverImageUrl: null, preferredArtist: primary_artist || artist };
+  }
+  const { title, recordArtist, recordTitle, position, coverImageUrl } = row.vinylTrack;
+  return {
+    title,
+    artist: recordArtist,
+    detail: [position, recordTitle].filter(Boolean).join(' · '),
+    coverImageUrl,
+    preferredArtist: recordArtist,
+  };
+}
+
+/** A key for a queue row's track that is unique across sources. */
+export function queueRowKey(row: QueueRow): string {
+  return queueTrackKey(queueTrackRef(row));
+}
+
+/** How many rows come from each source. */
+export function countBySource(rows: { source: TrackSource }[]): Record<TrackSource, number> {
+  const counts: Record<TrackSource, number> = { spotify: 0, vinyl: 0 };
+  for (const row of rows) counts[row.source]++;
+  return counts;
+}
+
+/**
+ * The per-source counts for a card description, such as "40 Spotify · 17 Vinyl". Null when only
+ * one source is loaded: the card's own total is then that source's count.
+ */
+export function sourceBreakdown(counts: Record<TrackSource, number>, sources: TrackSource[]): string | null {
+  if (sources.length < 2) return null;
+  return sources.map(source => `${counts[source]} ${SOURCE_LABEL[source]}`).join(' · ');
+}
 
 /** What a person can do on a review queue row. */
 export type RowAction = 'confirm' | 'reject' | 'pick' | 'confirmMissing';

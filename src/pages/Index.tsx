@@ -7,7 +7,9 @@ import TracksTable from '@/components/TracksTable';
 import LocalTracksTable from '@/components/LocalTracksTable';
 import FileUploadScanner from '@/components/FileUploadScanner';
 import SpotifySyncButton from '@/components/SpotifySyncButton';
-import ReviewMatches, { type ReviewSource } from '@/components/ReviewMatches/ReviewMatches';
+import ReviewMatches from '@/components/ReviewMatches/ReviewMatches';
+import { parseSourceFilter } from '@/components/ReviewMatches/reviewQueue.utils';
+import type { SourceFilter } from '@/services/reviewQueue.service';
 import { DownloadProcessingSection } from '@/components/DownloadProcessingSection';
 import { VinylTab } from '@/components/vinyl/VinylTab';
 import { TrackMatchingService } from '@/services/trackMatching.service';
@@ -66,9 +68,10 @@ const Index = () => {
   // the value `missing`, so old ?tab=missing&source=... links still open it.
   const initialTab = searchParams.get('tab') || 'spotify';
   const [activeTab, setActiveTab] = useState(initialTab);
-  const reviewSource = (searchParams.get('source') as ReviewSource) || 'spotify';
+  // Default All. `both`, from links made before the Source filter, also opens All.
+  const reviewSource = parseSourceFilter(searchParams.get('source'));
 
-  const handleReviewSourceChange = (source: ReviewSource) => {
+  const handleReviewSourceChange = (source: SourceFilter) => {
     setSearchParams(prev => { prev.set('source', source); return prev; });
   };
 
