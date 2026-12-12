@@ -13,6 +13,7 @@ import {
   type SpotifyTrackGenrePatch,
   type UnlikeTrackVariables,
 } from '@/hooks/useMatchReview';
+import { vinylRecordReviewBaseKey } from '@/hooks/useVinylRecordReview';
 import { DuplicateDetectionService } from '@/services/duplicateDetection.service';
 import type { ConfirmMatchOptions, ConfirmMissingOptions, RejectCandidateOptions } from '@/services/reviewDecisions';
 import {
@@ -84,7 +85,13 @@ export function createReviewQueueMutations({
   const { invalidate, failWith, decided, undone, unliked } = createReviewCacheActions<
     QueueReviewItem,
     QueueConfirmedMissing
-  >({ queryClient, toast, baseKey: reviewQueueBaseKey(userId) });
+  >({
+    queryClient,
+    toast,
+    baseKey: reviewQueueBaseKey(userId),
+    // The Vinyl tab's detail panel shows the same decisions.
+    alsoInvalidate: [vinylRecordReviewBaseKey(userId)],
+  });
 
   const isTrack = (track: QueueTrackRef) => {
     const key = queueTrackKey(track);

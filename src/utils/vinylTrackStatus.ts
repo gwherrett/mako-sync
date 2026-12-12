@@ -3,25 +3,31 @@ import type { LocalTrack } from '@/services/trackMatchingEngine';
 import type { VinylTrackReview } from '@/services/vinylMatch.service';
 
 /**
- * How the Vinyl tab's detail panel shows a track. Only a confirmed or exact match counts as
- * in the library: a core-title or fuzzy candidate stays a possible match until it is reviewed.
+ * How the Vinyl tab's detail panel counts a track (MAK-224), by the same rules as Review
+ * Matches:
+ * - found: a confirmed match, or an exact (Tier 1) match.
+ * - toReview: no decision yet, whether or not the engine has a core-title or fuzzy candidate.
+ * - missing: confirmed missing.
  */
-export type VinylTrackDisplay = 'inLibrary' | 'possibleMatch' | 'notFound' | 'confirmedMissing';
+export type VinylTrackDisplay = 'found' | 'toReview' | 'missing';
 
 export function vinylTrackDisplay(review: TrackReviewStatus): VinylTrackDisplay {
-  if (review.status === 'matched') return 'inLibrary';
-  if (review.status === 'confirmedMissing') return 'confirmedMissing';
-  return review.candidate ? 'possibleMatch' : 'notFound';
+  if (review.status === 'matched') return 'found';
+  if (review.status === 'confirmedMissing') return 'missing';
+  return 'toReview';
 }
 
 export type RecordReviewCounts = Record<VinylTrackDisplay, number>;
 
 /** How many tracks on a record are in each state. */
 export function summarizeRecordReview(reviews: VinylTrackReview[]): RecordReviewCounts {
-  const counts: RecordReviewCounts = { inLibrary: 0, possibleMatch: 0, notFound: 0, confirmedMissing: 0 };
+  const counts: RecordReviewCounts = { found: 0, toReview: 0, missing: 0 };
   for (const { review } of reviews) counts[vinylTrackDisplay(review)]++;
   return counts;
 }
+
+/** Review Matches with the Vinyl source selected. */
+export const REVIEW_VINYL_PATH = '/?tab=missing&source=vinyl';
 
 function fileLabel(track: LocalTrack | undefined): string | null {
   if (!track) return null;
@@ -33,17 +39,17 @@ export function vinylTrackTooltip(review: TrackReviewStatus, localById: Map<stri
   switch (review.status) {
     case 'matched': {
       const file = fileLabel(review.tier1Track ?? localById.get(review.mp3Id));
-      return file ? `In library: ${file}` : 'In library';
+      return file ? `Found: ${file}` : 'Found';
     }
     case 'confirmedMissing':
       return review.decision.notes ? `Confirmed missing: ${review.decision.notes}` : 'Confirmed missing';
     case 'review': {
-      if (!review.candidate) return 'Not found in library. Not reviewed yet.';
+      if (!review.candidate) return 'To review: no likely file found.';
       const how =
         review.tier === 3
           ? `fuzzy${review.similarity !== undefined ? ` ${Math.round(review.similarity)}%` : ''}`
           : 'core title';
-      return `Possible match (${how}): ${fileLabel(review.candidate)}. Review it in Review Matches.`;
+      return `To review: possible match (${how}) ${fileLabel(review.candidate)}`;
     }
   }
 }

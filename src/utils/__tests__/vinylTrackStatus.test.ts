@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { trackReviewStatus, type ReviewDecision, type EngineVerdict } from '@/services/reviewDecisions';
 import type { LocalTrack } from '@/services/trackMatchingEngine';
 import type { VinylTrackReview } from '@/services/vinylMatch.service';
-import { summarizeRecordReview, vinylTrackDisplay, vinylTrackTooltip } from '@/utils/vinylTrackStatus';
+import { REVIEW_VINYL_PATH, summarizeRecordReview, vinylTrackDisplay, vinylTrackTooltip } from '@/utils/vinylTrackStatus';
 
-/** Tests for the review status shown in the Vinyl tab's detail panel (MAK-224). */
+/** Tests for the counting rules in the Vinyl tab's detail panel (MAK-224). */
 
 function local(id: string, title: string): LocalTrack {
   return { id, title, artist: 'Artist A', primary_artist: 'Artist A', album: null, genre: null, file_path: `${id}.mp3` };
@@ -62,41 +62,51 @@ describe('vinylTrackDisplay and summarizeRecordReview', () => {
     vinylTrack: { trackIndex: i } as VinylTrackReview['vinylTrack'],
     review: trackReviewStatus(match, []),
   }));
-  reviews.push({
-    vinylTrack: { trackIndex: 4 } as VinylTrackReview['vinylTrack'],
-    review: trackReviewStatus(NONE, [decision('d1', null, true)]),
-  });
+  reviews.push(
+    {
+      vinylTrack: { trackIndex: 4 } as VinylTrackReview['vinylTrack'],
+      review: trackReviewStatus(TIER3, [decision('d1', null, true)]), // confirmed missing beats a fuzzy candidate
+    },
+    {
+      vinylTrack: { trackIndex: 5 } as VinylTrackReview['vinylTrack'],
+      review: trackReviewStatus(NONE, [decision('d2', 'l9', true)]), // a hand-picked file the engine didn't suggest
+    }
+  );
 
-  it('shows only confirmed and exact matches as in the library', () => {
+  it('counts confirmed and exact matches as found, undecided tracks as to review, and confirmed missing as missing', () => {
     expect(reviews.map(r => vinylTrackDisplay(r.review))).toEqual([
-      'inLibrary', 'possibleMatch', 'possibleMatch', 'notFound', 'confirmedMissing',
+      'found', 'toReview', 'toReview', 'toReview', 'missing', 'found',
     ]);
   });
 
   it('counts each state', () => {
-    expect(summarizeRecordReview(reviews)).toEqual({ inLibrary: 1, possibleMatch: 2, notFound: 1, confirmedMissing: 1 });
-    expect(summarizeRecordReview([])).toEqual({ inLibrary: 0, possibleMatch: 0, notFound: 0, confirmedMissing: 0 });
+    expect(summarizeRecordReview(reviews)).toEqual({ found: 2, toReview: 3, missing: 1 });
+    expect(summarizeRecordReview([])).toEqual({ found: 0, toReview: 0, missing: 0 });
+  });
+
+  it('links to Review Matches with the Vinyl source', () => {
+    expect(REVIEW_VINYL_PATH).toBe('/?tab=missing&source=vinyl');
   });
 });
 
 describe('vinylTrackTooltip', () => {
   const localById = new Map([['l9', local('l9', 'Picked By Hand')]]);
 
-  it('names the file for a match, looking up a person pick by id', () => {
-    expect(vinylTrackTooltip(trackReviewStatus(TIER1, []), localById)).toBe('In library: l1.mp3');
-    expect(vinylTrackTooltip(trackReviewStatus(NONE, [decision('d1', 'l9', true)]), localById)).toBe('In library: l9.mp3');
-    expect(vinylTrackTooltip(trackReviewStatus(NONE, [decision('d1', 'gone', true)]), localById)).toBe('In library');
+  it('names the file for a match, looking up a hand pick by id', () => {
+    expect(vinylTrackTooltip(trackReviewStatus(TIER1, []), localById)).toBe('Found: l1.mp3');
+    expect(vinylTrackTooltip(trackReviewStatus(NONE, [decision('d1', 'l9', true)]), localById)).toBe('Found: l9.mp3');
+    expect(vinylTrackTooltip(trackReviewStatus(NONE, [decision('d1', 'gone', true)]), localById)).toBe('Found');
   });
 
-  it('says how a possible match was found', () => {
+  it('says how a possible match was found, or that there is none', () => {
     expect(vinylTrackTooltip(trackReviewStatus(TIER2, []), localById))
-      .toBe('Possible match (core title): l2.mp3. Review it in Review Matches.');
+      .toBe('To review: possible match (core title) l2.mp3');
     expect(vinylTrackTooltip(trackReviewStatus(TIER3, []), localById))
-      .toBe('Possible match (fuzzy 91%): l2.mp3. Review it in Review Matches.');
+      .toBe('To review: possible match (fuzzy 91%) l2.mp3');
+    expect(vinylTrackTooltip(trackReviewStatus(NONE, []), localById)).toBe('To review: no likely file found.');
   });
 
-  it('separates not found from confirmed missing, with notes', () => {
-    expect(vinylTrackTooltip(trackReviewStatus(NONE, []), localById)).toBe('Not found in library. Not reviewed yet.');
+  it('shows confirmed missing, with notes', () => {
     expect(vinylTrackTooltip(trackReviewStatus(NONE, [decision('d1', null, true)]), localById)).toBe('Confirmed missing');
     expect(vinylTrackTooltip(trackReviewStatus(NONE, [decision('d1', null, true, 'white label')]), localById))
       .toBe('Confirmed missing: white label');

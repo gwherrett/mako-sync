@@ -111,10 +111,13 @@ export function createReviewCacheActions<R, M>({
   queryClient,
   toast,
   baseKey,
+  alsoInvalidate = [],
 }: {
   queryClient: QueryClient;
   toast: ErrorToast;
   baseKey: QueryKey;
+  /** Other queries that show decisions, marked stale after every successful write. */
+  alsoInvalidate?: readonly QueryKey[];
 }) {
   type Queue = { toReview: R[]; confirmedMissing: M[] };
 
@@ -122,6 +125,7 @@ export function createReviewCacheActions<R, M>({
   // shouldn't stay pending until that finishes.
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: baseKey });
+    for (const queryKey of alsoInvalidate) void queryClient.invalidateQueries({ queryKey });
   };
   const failWith = (title: string) => (error: Error) => {
     toast({ title, description: error.message, variant: 'destructive' });

@@ -17,6 +17,11 @@ interface VinylRecordReviewResult {
   error: Error | null;
 }
 
+/** Every record's panel data for a user shares this prefix, so one invalidation covers them all. */
+export function vinylRecordReviewBaseKey(userId: string | undefined) {
+  return ['vinyl-record-review', userId] as const;
+}
+
 /**
  * Where each track on a record stands in review, for the Vinyl tab's detail panel. Uses the
  * saved vinyl decisions, so the panel agrees with Review Matches.
@@ -35,9 +40,10 @@ export function useVinylRecordReview(record: PhysicalMediaRecord | null): VinylR
   const hasTracklist = !!record && Array.isArray(record.tracklist) && record.tracklist.length > 0;
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['vinyl-record-review', user?.id, record?.id],
+    queryKey: [...vinylRecordReviewBaseKey(user?.id), record?.id],
     enabled: !!user?.id && hasTracklist && !!localTracks,
-    // Decisions are made in Review Matches, so re-read them each time the panel opens.
+    // Decisions are made in Review Matches, so re-read them each time the panel opens. Review
+    // queue writes also mark this stale (createReviewQueueMutations).
     staleTime: 0,
     queryFn: () => VinylMatchService.getRecordReview(record!, localTracks!),
   });
