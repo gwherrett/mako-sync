@@ -226,58 +226,70 @@ export function buildLocalIndex(localTracks: LocalTrack[]): LocalIndex {
   return { exactSet, coreSet, exactMap, coreMap, normalized };
 }
 
-/**
- * Match a single Spotify track against a local index.
- * Returns detailed result about which tier matched and why.
- */
-export function matchTrack(
-  spotifyTrack: SpotifyTrack,
-  localIndex: LocalIndex
-): MatchResult {
-  const spotifyTitle = normalize(spotifyTrack.title);
-  const spotifyCoreTitle = extractCoreTitle(spotifyTrack.title);
-  const spotifyArtist = normalizeArtist(spotifyTrack.primary_artist || spotifyTrack.artist);
+/** The fields the engine matches on. Spotify likes and vinyl tracks both have them. */
+export interface MatchableTrack {
+  title: string | null;
+  artist: string | null;
+  primary_artist?: string | null;
+}
 
-  const baseResult = {
-    spotifyTrack,
-    normalizedSpotifyTitle: spotifyTitle,
-    normalizedSpotifyArtist: spotifyArtist,
-  };
+/** The engine's verdict for one track, whatever its source. */
+export interface EngineMatch {
+  matched: boolean;
+  /** Which tier matched (1=exact, 2=core title, 3=fuzzy), null if no match */
+  tier: 1 | 2 | 3 | null;
+  matchedLocalTrack?: LocalTrack;
+  /** Similarity percentage for tier 3 matches */
+  similarity?: number;
+  normalizedTitle: string;
+  normalizedArtist: string;
+  normalizedLocalTitle?: string;
+  normalizedLocalArtist?: string;
+}
+
+/**
+ * Match one track against a local index: tier 1 exact, tier 2 core title (and 2b
+ * cross-compare), tier 3 fuzzy. Every tier only pairs tracks by the same artist.
+ */
+export function matchAgainstIndex(track: MatchableTrack, localIndex: LocalIndex): EngineMatch {
+  const title = normalize(track.title);
+  const coreTitle = extractCoreTitle(track.title);
+  const artist = normalizeArtist(track.primary_artist || track.artist);
+
+  const base = { normalizedTitle: title, normalizedArtist: artist };
 
   // Tier 1: Exact match on full title + artist
-  const exactKey = `${spotifyTitle}_${spotifyArtist}`;
-  const exactMatch = localIndex.exactMap.get(exactKey);
+  const exactMatch = localIndex.exactMap.get(`${title}_${artist}`);
   if (exactMatch) {
-    return { ...baseResult, matched: true, tier: 1, matchedLocalTrack: exactMatch };
+    return { ...base, matched: true, tier: 1, matchedLocalTrack: exactMatch };
   }
 
   // Tier 2: Core title match (without mix/version) + artist
-  const coreKey = `${spotifyCoreTitle}_${spotifyArtist}`;
-  const coreMatch = localIndex.coreMap.get(coreKey);
+  const coreMatch = localIndex.coreMap.get(`${coreTitle}_${artist}`);
   if (coreMatch) {
-    return { ...baseResult, matched: true, tier: 2, matchedLocalTrack: coreMatch };
+    return { ...base, matched: true, tier: 2, matchedLocalTrack: coreMatch };
   }
 
-  // Tier 2b: Cross-compare — Spotify full title vs local core title (or vice versa).
+  // Tier 2b: Cross-compare — full title vs local core title (or vice versa).
   // Handles cases where one side includes mix info that the other stripped.
   // E.g., Spotify "Zombie (THEMBA's Herd Mix)" vs local core "zombie thembas herd mix"
   for (const local of localIndex.normalized) {
-    if (local.artist !== spotifyArtist) continue;
-    if (spotifyTitle === local.coreTitle || spotifyCoreTitle === local.title) {
-      return { ...baseResult, matched: true, tier: 2, matchedLocalTrack: local.track };
+    if (local.artist !== artist) continue;
+    if (title === local.coreTitle || coreTitle === local.title) {
+      return { ...base, matched: true, tier: 2, matchedLocalTrack: local.track };
     }
   }
 
-  // Tier 3: Fuzzy matching
+  // Tier 3: Fuzzy matching. The first local track over the threshold wins.
   for (const local of localIndex.normalized) {
-    if (local.artist !== spotifyArtist) continue;
+    if (local.artist !== artist) continue;
 
-    const titleSim = calculateSimilarity(local.title, spotifyTitle);
-    const coreSim = calculateSimilarity(local.coreTitle, spotifyCoreTitle);
+    const titleSim = calculateSimilarity(local.title, title);
+    const coreSim = calculateSimilarity(local.coreTitle, coreTitle);
 
     if (titleSim >= FUZZY_MATCH_THRESHOLD || coreSim >= FUZZY_MATCH_THRESHOLD) {
       return {
-        ...baseResult,
+        ...base,
         matched: true,
         tier: 3,
         matchedLocalTrack: local.track,
@@ -289,7 +301,24 @@ export function matchTrack(
   }
 
   // No match
-  return { ...baseResult, matched: false, tier: null };
+  return { ...base, matched: false, tier: null };
+}
+
+/**
+ * Match a single Spotify track against a local index.
+ * Returns detailed result about which tier matched and why.
+ */
+export function matchTrack(
+  spotifyTrack: SpotifyTrack,
+  localIndex: LocalIndex
+): MatchResult {
+  const { normalizedTitle, normalizedArtist, ...match } = matchAgainstIndex(spotifyTrack, localIndex);
+  return {
+    ...match,
+    spotifyTrack,
+    normalizedSpotifyTitle: normalizedTitle,
+    normalizedSpotifyArtist: normalizedArtist,
+  };
 }
 
 /**

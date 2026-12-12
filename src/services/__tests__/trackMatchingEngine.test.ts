@@ -15,6 +15,7 @@ import {
   calculateSimilarity,
   buildLocalIndex,
   matchTrack,
+  matchAgainstIndex,
   findMissingTracksPure,
   FUZZY_MATCH_THRESHOLD,
   type LocalTrack,
@@ -515,6 +516,43 @@ describe('trackMatchingEngine – matchTrack() no match', () => {
     const spotify = makeSpotify({ id: 'sp1', title: 'Blue Monday', artist: 'New Order' });
     const result = matchTrack(spotify, index);
     expect(result.matched).toBe(false);
+  });
+});
+
+// ─── matchAgainstIndex ────────────────────────────────────────────────────────
+
+describe('trackMatchingEngine – matchAgainstIndex()', () => {
+  const index = buildLocalIndex([
+    makeLocal({ id: 'l1', title: 'Plastic Dreams (Original 12" Mix)', artist: 'Jaydee' }),
+    makeLocal({ id: 'l2', title: 'Can You Feel It', artist: 'Mr. Fingers' }),
+  ]);
+
+  it('matches a track with no Spotify fields, such as a vinyl track', () => {
+    const result = matchAgainstIndex({ title: 'Can You Feel It', artist: 'Mr. Fingers' }, index);
+    expect(result).toMatchObject({ matched: true, tier: 1, normalizedTitle: 'can you feel it', normalizedArtist: 'mr fingers' });
+    expect(result.matchedLocalTrack?.id).toBe('l2');
+  });
+
+  it('uses primary_artist when it is set', () => {
+    const result = matchAgainstIndex({ title: 'Can You Feel It', artist: 'Mr. Fingers & Someone', primary_artist: 'Mr. Fingers' }, index);
+    expect(result.tier).toBe(1);
+  });
+
+  it('matches a different mix at tier 2', () => {
+    const result = matchAgainstIndex({ title: 'Plastic Dreams', artist: 'Jaydee' }, index);
+    expect(result).toMatchObject({ matched: true, tier: 2 });
+    expect(result.matchedLocalTrack?.id).toBe('l1');
+  });
+
+  it('gives matchTrack the same verdict, with Spotify field names', () => {
+    const spotify = makeSpotify({ id: 's1', title: 'Plastic Dreams', artist: 'Jaydee' });
+    const { normalizedTitle, normalizedArtist, ...match } = matchAgainstIndex(spotify, index);
+    expect(matchTrack(spotify, index)).toEqual({
+      ...match,
+      spotifyTrack: spotify,
+      normalizedSpotifyTitle: normalizedTitle,
+      normalizedSpotifyArtist: normalizedArtist,
+    });
   });
 });
 
