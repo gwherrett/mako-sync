@@ -14,6 +14,7 @@ import {
 } from './trackMatchingEngine';
 import type { PhysicalMediaRecord } from '@/types/discogs';
 import { applySuperGenreFilter } from '@/types/genreMapping';
+import { isVinylTrack, type TracklistEntry } from '@/utils/vinylTracklist';
 
 // Supabase caps every response at 1000 rows, whatever .limit() asks for.
 const PAGE_SIZE = 1000;
@@ -85,6 +86,8 @@ export interface VinylFlatTrack {
   super_genre: string | null;
   position: string;
   title: string;
+  /** The entry's index in the record's saved tracklist, counted before headings are skipped. */
+  trackIndex: number;
 }
 
 export interface VinylGapRecord {
@@ -224,7 +227,7 @@ export class TrackMatchingService {
   // Returns matched local tracks and missing Discogs tracks (by position + title).
   static async matchTracklistAgainstLocal(
     userId: string,
-    tracklist: { position: string; title: string }[],
+    tracklist: (TracklistEntry & { position: string; title: string })[],
     artist: string
   ): Promise<{
     matched: LocalTrack[];
@@ -238,8 +241,8 @@ export class TrackMatchingService {
     const missing: { position: string; title: string }[] = [];
 
     for (const discogsTrack of tracklist) {
-      // Skip side headings (type_ === 'heading') — they have no audio
-      if (!discogsTrack.title) continue;
+      // Side headings and index titles have no audio
+      if (!isVinylTrack(discogsTrack)) continue;
 
       const normTitle = normalize(discogsTrack.title);
       const coreTitle = extractCoreTitle(discogsTrack.title);
@@ -307,8 +310,8 @@ export class TrackMatchingService {
     const flat: VinylFlatTrack[] = [];
 
     for (const record of records) {
-      for (const track of record.tracklist ?? []) {
-        if (!track.title) continue;
+      (record.tracklist ?? []).forEach((track, trackIndex) => {
+        if (!isVinylTrack(track)) return;
         flat.push({
           recordId: record.id,
           recordTitle: record.title,
@@ -316,8 +319,9 @@ export class TrackMatchingService {
           super_genre: record.super_genre ?? null,
           position: track.position,
           title: track.title,
+          trackIndex,
         });
-      }
+      });
     }
 
     console.log(`🎵 Fetched ${records.length} vinyl records → ${flat.length} flat tracks`);
