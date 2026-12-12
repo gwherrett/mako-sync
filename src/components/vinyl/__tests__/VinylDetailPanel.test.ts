@@ -17,24 +17,6 @@ function ratingText(rating: number | null): string | null {
   return `${filled}${empty} ${RATING_LABELS[rating]}`;
 }
 
-interface TrackRef { position: string; title: string }
-
-function classifyTracks(
-  tracklist: TrackRef[],
-  missing: TrackRef[],
-  isMatching: boolean,
-): { title: string; isMissing: boolean; isFound: boolean }[] {
-  return tracklist.map(t => {
-    const isMissing = missing.some(m => m.position === t.position && m.title === t.title);
-    const isFound = !isMatching && !isMissing;
-    return { title: t.title, isMissing, isFound };
-  });
-}
-
-function librarySummary(matchedCount: number, tracklistLength: number): string {
-  return `${matchedCount}/${tracklistLength} in library`;
-}
-
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
 describe('RatingDisplay logic', () => {
@@ -71,69 +53,7 @@ describe('RatingDisplay logic', () => {
   });
 });
 
-describe('Track cross-reference logic', () => {
-  const tracklist: TrackRef[] = [
-    { position: 'A1', title: 'Polynomial-C' },
-    { position: 'A2', title: 'Tha' },
-    { position: 'B1', title: 'Hedphelym' },
-  ];
-
-  it('marks all tracks as found when missing list is empty and not matching', () => {
-    const result = classifyTracks(tracklist, [], false);
-    expect(result.every(t => t.isFound)).toBe(true);
-    expect(result.every(t => !t.isMissing)).toBe(true);
-  });
-
-  it('marks a track as missing when it appears in the missing list', () => {
-    const missing = [{ position: 'A2', title: 'Tha' }];
-    const result = classifyTracks(tracklist, missing, false);
-    expect(result.find(t => t.title === 'Tha')?.isMissing).toBe(true);
-    expect(result.find(t => t.title === 'Tha')?.isFound).toBe(false);
-  });
-
-  it('marks non-missing tracks as found', () => {
-    const missing = [{ position: 'A2', title: 'Tha' }];
-    const result = classifyTracks(tracklist, missing, false);
-    expect(result.find(t => t.title === 'Polynomial-C')?.isFound).toBe(true);
-    expect(result.find(t => t.title === 'Hedphelym')?.isFound).toBe(true);
-  });
-
-  it('marks no track as found while isMatching is true', () => {
-    const result = classifyTracks(tracklist, [], true);
-    expect(result.every(t => !t.isFound)).toBe(true);
-  });
-
-  it('requires both position and title to match for missing detection', () => {
-    // Same title, different position — should NOT be treated as missing
-    const missing = [{ position: 'Z9', title: 'Polynomial-C' }];
-    const result = classifyTracks(tracklist, missing, false);
-    expect(result.find(t => t.title === 'Polynomial-C')?.isMissing).toBe(false);
-  });
-
-  it('handles all tracks missing', () => {
-    const result = classifyTracks(tracklist, [...tracklist], false);
-    expect(result.every(t => t.isMissing)).toBe(true);
-    expect(result.every(t => !t.isFound)).toBe(true);
-  });
-
-  it('returns empty array for empty tracklist', () => {
-    expect(classifyTracks([], [], false)).toEqual([]);
-  });
-});
-
-describe('Library summary string', () => {
-  it('shows 0/N when nothing matched', () => {
-    expect(librarySummary(0, 10)).toBe('0/10 in library');
-  });
-
-  it('shows full count when all matched', () => {
-    expect(librarySummary(8, 8)).toBe('8/8 in library');
-  });
-
-  it('shows partial count', () => {
-    expect(librarySummary(3, 10)).toBe('3/10 in library');
-  });
-});
+// Track statuses and the "in library" count: src/utils/__tests__/vinylTrackStatus.test.ts (MAK-224).
 
 describe('handleDelete flow', () => {
   it('calls deleteRecord with the record id then onClose', async () => {

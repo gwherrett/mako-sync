@@ -4,12 +4,13 @@ import { Badge } from '@/components/ui/badge';
 
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Loader2, Disc3, CheckCircle2, XCircle } from 'lucide-react';
-import { useVinylMissingTracks } from '@/hooks/useVinylMissingTracks';
+import { Loader2, Disc3, CheckCircle2, XCircle, CircleHelp, Ban } from 'lucide-react';
+import { useVinylRecordReview } from '@/hooks/useVinylRecordReview';
 import { usePhysicalMedia } from '@/hooks/usePhysicalMedia';
 import { useIsMobile } from '@/hooks/use-mobile';
 import type { PhysicalMediaRecord } from '@/types/discogs';
 import { isVinylTrack } from '@/utils/vinylTracklist';
+import { vinylTrackDisplay, vinylTrackTooltip, type VinylTrackDisplay } from '@/utils/vinylTrackStatus';
 
 interface VinylDetailPanelProps {
   record: PhysicalMediaRecord | null;
@@ -25,6 +26,14 @@ const RATING_LABELS: Record<number, string> = {
   1: 'Poor',
 };
 
+/** The status icon for each way a track can stand in review. */
+const STATUS_ICONS: Record<VinylTrackDisplay, React.ReactNode> = {
+  inLibrary: <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />,
+  possibleMatch: <CircleHelp className="h-4 w-4 text-amber-500 shrink-0" />,
+  notFound: <XCircle className="h-4 w-4 text-red-400 shrink-0" />,
+  confirmedMissing: <Ban className="h-4 w-4 text-red-500 shrink-0" />,
+};
+
 function RatingDisplay({ rating }: { rating: number | null }) {
   if (rating === null) return null;
   const filled = '★'.repeat(rating);
@@ -37,7 +46,7 @@ function RatingDisplay({ rating }: { rating: number | null }) {
 }
 
 export const VinylDetailPanel: React.FC<VinylDetailPanelProps> = ({ record, open, onClose }) => {
-  const { matched, missing, isLoading: isMatching } = useVinylMissingTracks(record);
+  const { byTrackIndex, counts, localById, isLoading: isMatching } = useVinylRecordReview(record);
 
   const isMobile = useIsMobile();
 
@@ -123,7 +132,8 @@ export const VinylDetailPanel: React.FC<VinylDetailPanelProps> = ({ record, open
                   {isMatching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
                   {!isMatching && trackCount > 0 && (
                     <span className="text-xs text-muted-foreground">
-                      {matched.length}/{trackCount} in library
+                      {counts.inLibrary}/{trackCount} in library
+                      {counts.possibleMatch > 0 && ` · ${counts.possibleMatch} to review`}
                     </span>
                   )}
                 </div>
@@ -138,18 +148,17 @@ export const VinylDetailPanel: React.FC<VinylDetailPanelProps> = ({ record, open
                         </p>
                       );
                     }
-                    const isMissing = missing.some(m => m.position === t.position && m.title === t.title);
-                    const isFound = !isMatching && !isMissing;
+                    const entry = byTrackIndex.get(i);
                     return (
                       <div key={i} className="flex items-center gap-2 text-sm py-0.5">
                         <span className="text-muted-foreground w-6 text-right shrink-0 text-xs">
                           {t.position}
                         </span>
                         <span className="flex-1 truncate">{t.title}</span>
-                        {!isMatching && (
-                          isFound
-                            ? <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />
-                            : <XCircle className="h-4 w-4 text-red-400 shrink-0" />
+                        {!isMatching && entry && (
+                          <span title={vinylTrackTooltip(entry.review, localById)} className="shrink-0">
+                            {STATUS_ICONS[vinylTrackDisplay(entry.review)]}
+                          </span>
                         )}
                       </div>
                     );

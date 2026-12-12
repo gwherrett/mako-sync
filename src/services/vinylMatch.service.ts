@@ -3,6 +3,8 @@ import type { Tables, TablesInsert } from '@/integrations/supabase/types';
 import {
   TrackMatchingService,
   fetchAllPages,
+  flattenVinylRecords,
+  matchVinylTracks,
   type VinylFlatTrack,
   type VinylMatchFilters,
   type VinylMatchResult,
@@ -15,6 +17,7 @@ import {
   nowIso,
   tier1ToConfirm,
   timedWrite,
+  trackReviewStatus,
   upsertInBatches,
   type AutoConfirmedOf,
   type ConfirmMatchOptions,
@@ -24,7 +27,9 @@ import {
   type RejectCandidateOptions,
   type ReviewGroups,
   type ReviewItemOf,
+  type TrackReviewStatus,
 } from './reviewDecisions';
+import type { PhysicalMediaRecord } from '@/types/discogs';
 
 /**
  * Reads and writes review decisions for vinyl tracks in `vinyl_track_matches`
@@ -57,6 +62,12 @@ export interface VinylReviewCandidates extends ReviewGroups<VinylSubject> {
  * display, and so a changed tracklist can be spotted.
  */
 export type VinylTrackRef = Pick<VinylFlatTrack, 'recordId' | 'trackIndex' | 'position' | 'title'>;
+
+/** One track on a record, with where it stands in review. */
+export interface VinylTrackReview {
+  vinylTrack: VinylFlatTrack;
+  review: TrackReviewStatus;
+}
 
 /** The key a vinyl track's decisions are grouped under. */
 export function vinylTrackKey(recordId: string, trackIndex: number): string {
@@ -208,6 +219,40 @@ export class VinylMatchService {
 
     console.log(`✅ Auto-confirmed ${rows.length} vinyl Tier 1 matches`);
     return rows.length;
+  }
+
+  /**
+   * Where each track on one record stands in review: the engine's verdict against the local
+   * files, with the record's saved decisions applied (the same rules as the review queue).
+   * Side headings are skipped. Reads only this record's decisions.
+   */
+  static async getRecordReview(record: PhysicalMediaRecord, localTracks: LocalTrack[]): Promise<VinylTrackReview[]> {
+    const results = matchVinylTracks(flattenVinylRecords([record]), localTracks);
+    if (results.length === 0) return [];
+
+    const rows = await fetchAllPages<VinylTrackMatchDecision>(
+      (from, to) =>
+        supabase
+          .from('vinyl_track_matches')
+          .select(
+            'id, physical_media_id, track_index, track_position, track_title, mp3_id, is_confirmed, match_method, match_confidence, matched_at, source, reviewed_at, failure_category, notes'
+          )
+          .eq('physical_media_id', record.id)
+          .order('id')
+          .range(from, to)
+          .then(r => r),
+      'fetch record decisions'
+    );
+    const decisionsByIndex = groupDecisionsByKey(
+      rows,
+      row => String(row.track_index),
+      new Set(results.map(result => String(result.vinylTrack.trackIndex)))
+    );
+
+    return results.map(result => ({
+      vinylTrack: result.vinylTrack,
+      review: trackReviewStatus(result, decisionsByIndex.get(String(result.vinylTrack.trackIndex)) ?? []),
+    }));
   }
 
   /**

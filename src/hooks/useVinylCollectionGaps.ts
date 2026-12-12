@@ -12,7 +12,7 @@ interface VinylCollectionGapsResult {
 export function useVinylCollectionGaps(superGenreFilter?: string): VinylCollectionGapsResult {
   const { user } = useAuth();
 
-  // Shared local tracks corpus — same cache key as useVinylMissingTracks
+  // Shared local tracks corpus — same cache key as useVinylRecordReview
   const { data: localTracks } = useQuery({
     queryKey: ['local-tracks-corpus', user?.id],
     enabled: !!user?.id,
