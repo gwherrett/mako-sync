@@ -50,3 +50,6 @@ sync-grouping.mjs
 # Genre map downloaded from Genre Tools for the Mako Clean add-on. It holds your own
 # mappings and goes stale as you edit them, so it stays local (the repo is public).
 mediamonkey/genre-map/
+
+# Supabase CLI local state (linked project, cached versions)
+supabase/.temp/
