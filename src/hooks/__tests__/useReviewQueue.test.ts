@@ -56,7 +56,7 @@ function spotifyItem(id: string): QueueReviewItem {
 
 function vinylTrack(recordId: string, trackIndex: number): VinylFlatTrack {
   return {
-    recordId, recordTitle: 'Record', recordArtist: 'Kerri Chandler', super_genre: 'House',
+    recordId, recordTitle: 'Record', recordArtist: 'Kerri Chandler', coverImageUrl: null, super_genre: 'House',
     position: `A${trackIndex + 1}`, title: `Side track ${trackIndex}`, trackIndex,
   };
 }
@@ -125,10 +125,22 @@ describe('useReviewQueue mutations — services and invalidation', () => {
     vi.mocked(ReviewQueueService.undoDecision).mockResolvedValue(undefined);
   });
 
+  // The queue, and the Vinyl tab's detail panel, which shows the same decisions.
   const expectQueueInvalidated = (invalidate: ReturnType<typeof setup>['invalidate']) => {
-    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledTimes(2);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['review_queue', USER_ID] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['vinyl-record-review', USER_ID] });
   };
+
+  it("marks an open record's panel data stale, so a decision shows without a reload", async () => {
+    const { mutations, run, queryClient } = setup();
+    const panelKey = ['vinyl-record-review', USER_ID, 'r1'];
+    queryClient.setQueryData(panelKey, []);
+
+    await run(mutations.confirmTrueMissing, { track: VINYL_REF });
+
+    expect(queryClient.getQueryState(panelKey)?.isInvalidated).toBe(true);
+  });
 
   it('bulkAutoConfirmTier1 returns the counts per source and invalidates the queue', async () => {
     const { mutations, run, invalidate } = setup();

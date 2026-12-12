@@ -1,22 +1,38 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Disc3, Filter, ListChecks, Loader2, Music, Sparkles } from 'lucide-react';
+import { AlertCircle, Disc3, Filter, ListChecks, Loader2, Music, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ToastAction } from '@/components/ui/toast';
 import { VinylGapsView } from '@/components/VinylGapsView';
 import { useToast } from '@/hooks/use-toast';
-import { useMatchReview, useReviewFilterOptions } from '@/hooks/useMatchReview';
-import type { AutoConfirmedMatch, ConfirmedMissingTrack, ReviewItem } from '@/services/manualMatch.service';
-import type { MatchCandidateFilters } from '@/services/trackMatching.service';
+import { useQueueFilterOptions, useReviewQueue } from '@/hooks/useReviewQueue';
+import type { ConfirmedMissingTrack } from '@/services/manualMatch.service';
+import {
+  queueFilterOptions,
+  queueTrackRef,
+  sourcesFor,
+  type QueueConfirmedMissing,
+  type QueueDecisionRef,
+  type QueueReviewItem,
+  type ReviewQueueFilters,
+  type SourceFilter,
+} from '@/services/reviewQueue.service';
 import type { LocalTrack } from '@/services/trackMatchingEngine';
 import { DANCE_ALL_VALUE, SUPERDJ_LABEL, type SuperGenre } from '@/types/genreMapping';
+import { AutoConfirmedSummary } from './AutoConfirmedSummary';
 import { ConfirmedMissingSection } from './ConfirmedMissingSection';
 import { ReviewQueueTable } from './ReviewQueueTable';
-import { candidateMatchMethod, localTrackTitle, splitByCandidate } from './reviewQueue.utils';
+import {
+  candidateMatchMethod,
+  countBySource,
+  queueRowDisplay,
+  queueRowKey,
+  sourceBreakdown,
+  SOURCE_FILTER_OPTIONS,
+  splitByCandidate,
+} from './reviewQueue.utils';
 
 /** Rows drawn at once. The next rows move up as decisions are made. */
 const QUEUE_PAGE_SIZE = 50;
@@ -25,41 +41,48 @@ const SKELETON_ROWS = 5;
 /** Long enough to read the toast and reach Undo. */
 const UNDO_TOAST_MS = 8000;
 
-/** Which gaps the tab shows: liked Spotify tracks, vinyl records, or both. */
-export type ReviewSource = 'spotify' | 'vinyl' | 'both';
-
-const REVIEW_SOURCES: ReviewSource[] = ['spotify', 'vinyl', 'both'];
+type SpotifyConfirmedMissing = Extract<QueueConfirmedMissing, { source: 'spotify' }>;
 
 interface ReviewMatchesProps {
   superGenres: string[];
-  source?: ReviewSource;
-  onSourceChange?: (source: ReviewSource) => void;
+  /** The Source filter the page opens on, from `?source=`. Default All. */
+  source?: SourceFilter;
+  /** Called on Load with the Source it loaded, so the URL keeps it. */
+  onSourceChange?: (source: SourceFilter) => void;
 }
 
 function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many;
 }
 
-const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'spotify', onSourceChange }) => {
+/** " (40 Spotify · 17 Vinyl)", or nothing when one source is loaded. */
+function withBreakdown(breakdown: string | null): string {
+  return breakdown ? ` (${breakdown})` : '';
+}
+
+const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: initialSource = 'all', onSourceChange }) => {
   const { toast } = useToast();
   const [vinylSuperGenreFilter, setVinylSuperGenreFilter] = useState('all');
   // Bumped on every Load, so Confirmed Missing starts with nothing selected.
   const [loadCount, setLoadCount] = useState(0);
 
-  // Cascading filters: supergenre -> genre -> artist
+  // Filters: source, then supergenre -> genre (Spotify) or style (Vinyl) -> artist.
+  // They apply when Load Review Queue is clicked.
+  const [source, setSource] = useState<SourceFilter>(initialSource);
   const [superGenre, setSuperGenre] = useState('all');
   const [genre, setGenre] = useState('all');
+  const [style, setStyle] = useState('all');
   const [artist, setArtist] = useState('all');
   // The filters of the queue on screen. Null until Load Review Queue is clicked.
-  const [loadedFilters, setLoadedFilters] = useState<MatchCandidateFilters | null>(null);
+  const [loadedFilters, setLoadedFilters] = useState<ReviewQueueFilters | null>(null);
 
-  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
+  const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(new Set());
   const [queueLimit, setQueueLimit] = useState(QUEUE_PAGE_SIZE);
   const [potentialLimit, setPotentialLimit] = useState(QUEUE_PAGE_SIZE);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [summaryLimit, setSummaryLimit] = useState(SUMMARY_PAGE_SIZE);
 
-  const { pairs, isLoading: isLoadingFilters } = useReviewFilterOptions(superGenre);
+  const { genrePairs, stylePairs, isLoading: isLoadingFilters } = useQueueFilterOptions(source, superGenre);
   const {
     queue,
     isLoading,
@@ -72,24 +95,33 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
     undoDecision,
     unlikeTrack,
     updateSpotifyTrack,
-  } = useMatchReview(loadedFilters);
+  } = useReviewQueue(loadedFilters);
 
-  const availableGenres = useMemo(
-    () => [...new Set(pairs.map(pair => pair.genre).filter((g): g is string => !!g))].sort(),
-    [pairs]
+  const options = useMemo(
+    () => queueFilterOptions(source, genrePairs, stylePairs, { genre, style }),
+    [source, genrePairs, stylePairs, genre, style]
   );
-  const availableArtists = useMemo(
-    () => [
-      ...new Set(
-        pairs.filter(pair => genre === 'all' || pair.genre === genre).map(pair => pair.artist).filter(Boolean)
-      ),
-    ].sort(),
-    [pairs, genre]
-  );
+
+  const handleSourceChange = (value: SourceFilter) => {
+    setSource(value);
+    // Genre and Style belong to one source, and the artist list changes with the source.
+    setGenre('all');
+    setStyle('all');
+    setArtist('all');
+  };
+
+  // A new ?source= (Back, or a link while the tab is open) sets the filter. Load writes the
+  // source it loaded to the URL, which already matches the filter, so that changes nothing.
+  const [urlSource, setUrlSource] = useState(initialSource);
+  if (initialSource !== urlSource) {
+    setUrlSource(initialSource);
+    if (initialSource !== source) handleSourceChange(initialSource);
+  }
 
   const handleSuperGenreChange = (value: string) => {
     setSuperGenre(value);
     setGenre('all');
+    setStyle('all');
     setArtist('all');
   };
 
@@ -98,34 +130,45 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
     setArtist('all');
   };
 
+  const handleStyleChange = (value: string) => {
+    setStyle(value);
+    setArtist('all');
+  };
+
   const handleLoad = async () => {
-    const filters: MatchCandidateFilters = { superGenre, genre, artist };
-    let confirmed: number;
+    const filters: ReviewQueueFilters = { source, superGenre, artist, genre, style };
+    let confirmed: Awaited<ReturnType<typeof bulkAutoConfirmTier1>>;
     try {
       confirmed = await bulkAutoConfirmTier1(filters);
     } catch {
       return; // The hook shows the error as a toast and in the queue card.
     }
-    toast({ title: `${confirmed} exact ${plural(confirmed, 'match', 'matches')} confirmed` });
+    const total = confirmed.spotify + confirmed.vinyl;
+    const breakdown = sourceBreakdown(confirmed, sourcesFor(source));
+    toast({
+      title: `${total} exact ${plural(total, 'match', 'matches')} confirmed`,
+      ...(breakdown && { description: breakdown }),
+    });
     setQueueLimit(QUEUE_PAGE_SIZE);
     setPotentialLimit(QUEUE_PAGE_SIZE);
     setSummaryLimit(SUMMARY_PAGE_SIZE);
     setLoadCount(count => count + 1);
     setLoadedFilters(filters);
+    onSourceChange?.(source);
   };
 
-  const setPending = (spotifyLikedId: string, pending: boolean) => {
-    setPendingIds(prev => {
+  const setPending = (key: string, pending: boolean) => {
+    setPendingKeys(prev => {
       const next = new Set(prev);
-      if (pending) next.add(spotifyLikedId);
-      else next.delete(spotifyLikedId);
+      if (pending) next.add(key);
+      else next.delete(key);
       return next;
     });
   };
 
-  const handleUndo = async (trackMatchIds: string[]) => {
+  const handleUndo = async (decisions: QueueDecisionRef[]) => {
     try {
-      for (const id of trackMatchIds) await undoDecision(id);
+      for (const decision of decisions) await undoDecision(decision);
     } catch {
       return; // The hook shows the error.
     }
@@ -134,19 +177,20 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
 
   /**
    * Run a decision's writes, then offer Undo. `save` resolves to the ids of the rows it wrote,
-   * in the order Undo should delete them.
+   * in the order Undo should delete them. They are in the row's own source's table.
    */
-  const decide = async (item: ReviewItem, title: string, save: () => Promise<string[]>) => {
-    const { id, title: trackTitle, artist: trackArtist } = item.spotifyTrack;
-    setPending(id, true);
+  const decide = async (item: QueueReviewItem, title: string, save: () => Promise<string[]>) => {
+    const key = queueRowKey(item);
+    const { title: trackTitle, artist: trackArtist } = queueRowDisplay(item);
+    setPending(key, true);
     try {
-      const trackMatchIds = await save();
+      const decisions = (await save()).map(trackMatchId => ({ source: item.source, trackMatchId }));
       toast({
         title,
         description: `"${trackTitle}" by ${trackArtist}`,
         duration: UNDO_TOAST_MS,
         action: (
-          <ToastAction altText="Undo this decision" onClick={() => void handleUndo(trackMatchIds)}>
+          <ToastAction altText="Undo this decision" onClick={() => void handleUndo(decisions)}>
             Undo
           </ToastAction>
         ),
@@ -154,16 +198,16 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
     } catch {
       // The hook shows the error. The row stays in the queue.
     } finally {
-      setPending(id, false);
+      setPending(key, false);
     }
   };
 
-  const handleConfirm = (item: ReviewItem) => {
+  const handleConfirm = (item: QueueReviewItem) => {
     const { candidate } = item;
     if (!candidate) return;
     void decide(item, 'Match confirmed', async () => [
       await confirmMatch({
-        spotifyLikedId: item.spotifyTrack.id,
+        track: queueTrackRef(item),
         mp3Id: candidate.id,
         options: {
           method: candidateMatchMethod(item),
@@ -174,33 +218,29 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
     ]);
   };
 
-  const handlePick = (item: ReviewItem, localTrack: LocalTrack) => {
-    const spotifyLikedId = item.spotifyTrack.id;
+  const handlePick = (item: QueueReviewItem, localTrack: LocalTrack) => {
+    const track = queueTrackRef(item);
     void decide(item, 'Match picked', async () => {
       // The suggested file is rejected first, so the row records which tier got it wrong.
       const rejectedId = item.candidate
-        ? await rejectCandidate({
-            spotifyLikedId,
-            mp3Id: item.candidate.id,
-            options: { method: candidateMatchMethod(item) },
-          })
+        ? await rejectCandidate({ track, mp3Id: item.candidate.id, options: { method: candidateMatchMethod(item) } })
         : null;
       const confirmedId = await confirmMatch({
-        spotifyLikedId,
+        track,
         mp3Id: localTrack.id,
         options: { method: 'manual', source: 'human' },
       });
+      // Undo deletes the confirm, then the reject.
       return rejectedId ? [confirmedId, rejectedId] : [confirmedId];
     });
   };
 
-  const handleConfirmMissing = (item: ReviewItem) => {
-    void decide(item, 'Confirmed missing', async () => [
-      await confirmTrueMissing({ spotifyLikedId: item.spotifyTrack.id }),
-    ]);
+  const handleConfirmMissing = (item: QueueReviewItem) => {
+    void decide(item, 'Confirmed missing', async () => [await confirmTrueMissing({ track: queueTrackRef(item) })]);
   };
 
-  const handleUndoMissing = (track: ConfirmedMissingTrack) => handleUndo([track.trackMatchId]);
+  const handleUndoMissing = (track: ConfirmedMissingTrack) =>
+    handleUndo([{ source: 'spotify', trackMatchId: track.trackMatchId }]);
 
   const handleUnlike = async ({ spotifyTrack }: ConfirmedMissingTrack) => {
     try {
@@ -215,38 +255,29 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
     updateSpotifyTrack(trackId, { super_genre: superGenreValue, super_genre_manual_override: isOverride });
   };
 
-  const hasFilters = superGenre !== 'all' || genre !== 'all' || artist !== 'all';
+  const hasFilters = superGenre !== 'all' || genre !== 'all' || style !== 'all' || artist !== 'all';
+  const loadedSources = sourcesFor(loadedFilters?.source);
   const { potentialMatches, noCandidate: toReview } = useMemo(
     () => splitByCandidate(queue?.toReview ?? []),
     [queue?.toReview]
   );
   const autoConfirmed = queue?.autoConfirmed ?? [];
+  // Vinyl tracks join Confirmed Missing in MAK-225. Until then it lists Spotify tracks only.
+  const spotifyConfirmedMissing = useMemo(
+    () => (queue?.confirmedMissing ?? []).filter((row): row is SpotifyConfirmedMissing => row.source === 'spotify'),
+    [queue?.confirmedMissing]
+  );
+  const breakdownOf = (rows: { source: 'spotify' | 'vinyl' }[]) => sourceBreakdown(countBySource(rows), loadedSources);
   const showQueueCard = isLoading || !!error || !!queue;
-
-  const sourceToggle = <SourceToggle source={source} onSourceChange={onSourceChange} />;
-
-  // Vinyl only: the review flow works on Spotify tracks, so only the vinyl gaps show.
-  // Its state is kept, so switching back shows the same queue.
-  if (source === 'vinyl') {
-    return (
-      <div className="space-y-4">
-        {sourceToggle}
-        <VinylGapsView superGenreFilter={vinylSuperGenreFilter} onSuperGenreChange={setVinylSuperGenreFilter} />
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle className="flex items-center gap-2">
-              <ListChecks className="h-5 w-5" />
-              Review Matches
-            </CardTitle>
-            {sourceToggle}
-          </div>
+          <CardTitle className="flex items-center gap-2">
+            <ListChecks className="h-5 w-5" />
+            Review Matches
+          </CardTitle>
           <CardDescription>
             Exact matches are confirmed for you. Check the rest: confirm the suggested file, pick another, or
             mark the track as missing. Each decision saves straight away.
@@ -257,6 +288,26 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
             <div className="flex items-center gap-2">
               <Filter className="h-4 w-4 text-muted-foreground" />
               <span className="text-sm font-medium">Filters:</span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">Source:</span>
+              <Select value={source} onValueChange={value => handleSourceChange(value as SourceFilter)}>
+                <SelectTrigger className="w-32" aria-label="Source">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SOURCE_FILTER_OPTIONS.map(option => (
+                    <SelectItem key={option.value} value={option.value}>
+                      <span className="flex items-center gap-1.5">
+                        {option.value === 'spotify' && <Music className="h-4 w-4" />}
+                        {option.value === 'vinyl' && <Disc3 className="h-4 w-4" />}
+                        {option.label}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="flex items-center gap-2">
@@ -279,39 +330,34 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
               </Select>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">Genre:</span>
-              <Select value={genre} onValueChange={handleGenreChange} disabled={isLoadingFilters}>
-                <SelectTrigger className="w-40" aria-label="Genre">
-                  <SelectValue placeholder="All" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All ({availableGenres.length})</SelectItem>
-                  {availableGenres.map(value => (
-                    <SelectItem key={value} value={value}>
-                      {value}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {source === 'spotify' && (
+              <FilterSelect
+                label="Genre"
+                value={genre}
+                values={options.genres}
+                onChange={handleGenreChange}
+                disabled={isLoadingFilters}
+              />
+            )}
 
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">Artist:</span>
-              <Select value={artist} onValueChange={setArtist} disabled={isLoadingFilters}>
-                <SelectTrigger className="w-48" aria-label="Artist">
-                  <SelectValue placeholder="All" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All ({availableArtists.length})</SelectItem>
-                  {availableArtists.map(value => (
-                    <SelectItem key={value} value={value}>
-                      {value}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {source === 'vinyl' && (
+              <FilterSelect
+                label="Style"
+                value={style}
+                values={options.styles}
+                onChange={handleStyleChange}
+                disabled={isLoadingFilters}
+              />
+            )}
+
+            <FilterSelect
+              label="Artist"
+              value={artist}
+              values={options.artists}
+              onChange={setArtist}
+              disabled={isLoadingFilters}
+              className="w-48"
+            />
 
             {hasFilters && (
               <Button variant="ghost" size="sm" onClick={() => handleSuperGenreChange('all')}>
@@ -336,6 +382,7 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
       {queue && !isLoading && (
         <AutoConfirmedSummary
           matches={autoConfirmed}
+          breakdown={breakdownOf(autoConfirmed)}
           open={summaryOpen}
           onOpenChange={setSummaryOpen}
           limit={summaryLimit}
@@ -352,14 +399,14 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
             </CardTitle>
             <CardDescription>
               {potentialMatches.length} {plural(potentialMatches.length, 'track has', 'tracks have')} a likely
-              local file. Confirm it, or reject it and pick another.
+              local file{withBreakdown(breakdownOf(potentialMatches))}. Confirm it, or reject it and pick another.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <ReviewQueueTable
               items={potentialMatches.slice(0, potentialLimit)}
               localTracks={queue.localTracks}
-              pendingIds={pendingIds}
+              pendingKeys={pendingKeys}
               onConfirm={handleConfirm}
               onPick={handlePick}
               onConfirmMissing={handleConfirmMissing}
@@ -392,6 +439,7 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
             {queue && !isLoading && toReview.length > 0 && (
               <CardDescription>
                 {toReview.length} {plural(toReview.length, 'track needs', 'tracks need')} a decision
+                {withBreakdown(breakdownOf(toReview))}
               </CardDescription>
             )}
           </CardHeader>
@@ -439,7 +487,7 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
                 <ReviewQueueTable
                   items={toReview.slice(0, queueLimit)}
                   localTracks={queue.localTracks}
-                  pendingIds={pendingIds}
+                  pendingKeys={pendingKeys}
                   onConfirm={handleConfirm}
                   onPick={handlePick}
                   onConfirmMissing={handleConfirmMissing}
@@ -460,17 +508,18 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
         </Card>
       )}
 
-      {queue && !isLoading && (
+      {queue && !isLoading && loadedSources.includes('spotify') && (
         <ConfirmedMissingSection
           key={loadCount}
-          tracks={queue.confirmedMissing}
+          tracks={spotifyConfirmedMissing}
           onUndo={handleUndoMissing}
           onUnlike={handleUnlike}
           onGenreSaved={handleGenreSaved}
         />
       )}
 
-      {source === 'both' && (
+      {/* Until MAK-225 moves vinyl into Confirmed Missing, the old gaps view stays below. */}
+      {sourcesFor(source).includes('vinyl') && (
         <div>
           <h3 className="mb-3 flex items-center gap-2 text-base font-semibold">
             <Disc3 className="h-4 w-4" /> Vinyl Gaps
@@ -482,103 +531,34 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source = 'sp
   );
 };
 
-interface SourceToggleProps {
-  source: ReviewSource;
-  onSourceChange?: (source: ReviewSource) => void;
+interface FilterSelectProps {
+  label: string;
+  value: string;
+  values: string[];
+  onChange: (value: string) => void;
+  disabled: boolean;
+  className?: string;
 }
 
-/** Spotify / Vinyl / Both buttons, moved from the old Missing Tracks tab. */
-function SourceToggle({ source, onSourceChange }: SourceToggleProps) {
+/** A filter select with an "All (n)" option first. */
+function FilterSelect({ label, value, values, onChange, disabled, className = 'w-40' }: FilterSelectProps) {
   return (
-    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Source">
-      <span className="text-sm text-muted-foreground">Source:</span>
-      {REVIEW_SOURCES.map(value => (
-        <Button
-          key={value}
-          size="sm"
-          variant={source === value ? 'default' : 'outline'}
-          aria-pressed={source === value}
-          onClick={() => onSourceChange?.(value)}
-          className="capitalize"
-        >
-          {value === 'vinyl' && <Disc3 className="mr-1.5 h-4 w-4" />}
-          {value === 'spotify' && <Music className="mr-1.5 h-4 w-4" />}
-          {value}
-        </Button>
-      ))}
+    <div className="flex items-center gap-2">
+      <span className="text-sm text-muted-foreground">{label}:</span>
+      <Select value={value} onValueChange={onChange} disabled={disabled}>
+        <SelectTrigger className={className} aria-label={label}>
+          <SelectValue placeholder="All" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All ({values.length})</SelectItem>
+          {values.map(option => (
+            <SelectItem key={option} value={option}>
+              {option}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
-  );
-}
-
-interface AutoConfirmedSummaryProps {
-  matches: AutoConfirmedMatch[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  limit: number;
-  onShowMore: () => void;
-}
-
-/** Collapsed line for the exact matches the engine confirmed. Opens a read-only list. */
-function AutoConfirmedSummary({ matches, open, onOpenChange, limit, onShowMore }: AutoConfirmedSummaryProps) {
-  const count = matches.length;
-
-  return (
-    <Collapsible open={open && count > 0} onOpenChange={onOpenChange}>
-      <Card>
-        <CollapsibleTrigger asChild disabled={count === 0}>
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 p-4 text-left text-sm font-medium disabled:cursor-default"
-          >
-            {open && count > 0 ? (
-              <ChevronDown className="h-4 w-4 text-muted-foreground" />
-            ) : (
-              <ChevronRight className="h-4 w-4 text-muted-foreground" />
-            )}
-            <CheckCircle2 className="h-4 w-4 text-green-600" />
-            {count} exact {plural(count, 'match', 'matches')} auto-confirmed
-          </button>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <CardContent className="space-y-3 pt-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Title</TableHead>
-                  <TableHead>Artist</TableHead>
-                  <TableHead>Local file</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {matches.slice(0, limit).map(({ spotifyTrack, localTrack }) => (
-                  <TableRow key={spotifyTrack.id}>
-                    <TableCell className="font-medium">{spotifyTrack.title}</TableCell>
-                    <TableCell>{spotifyTrack.artist}</TableCell>
-                    <TableCell>
-                      <div>{localTrackTitle(localTrack)}</div>
-                      <div className="text-sm text-muted-foreground">
-                        {localTrack.artist || 'Unknown artist'}
-                        {localTrack.album && ` · ${localTrack.album}`}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            {count > limit && (
-              <div className="flex items-center justify-between text-sm text-muted-foreground">
-                <span>
-                  Showing {limit} of {count}
-                </span>
-                <Button variant="outline" size="sm" onClick={onShowMore}>
-                  Show more
-                </Button>
-              </div>
-            )}
-          </CardContent>
-        </CollapsibleContent>
-      </Card>
-    </Collapsible>
   );
 }
 

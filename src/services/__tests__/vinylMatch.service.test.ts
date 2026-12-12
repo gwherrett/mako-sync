@@ -214,6 +214,55 @@ describe('VinylMatchService', () => {
   });
 
   // ---------------------------------------------------------------------------
+  // getRecordReview
+  // ---------------------------------------------------------------------------
+
+  describe('getRecordReview', () => {
+    const R1 = LIBRARY.physical_media[0] as unknown as Parameters<typeof VinylMatchService.getRecordReview>[0];
+
+    it("applies the record's saved decisions to the engine results, keyed by tracklist index", async () => {
+      const calls = mockSupabase({
+        [TABLE]: [
+          decision('vm1', 'r1', 3, null, true, { notes: 'white label' }), // B1: confirmed missing
+          decision('vm2', 'r1', 2, 'l4', true),                            // A2: a person's pick
+        ],
+      });
+
+      const reviews = await VinylMatchService.getRecordReview(R1, LIBRARY.local_mp3s);
+
+      expect(reviews.map(r => [r.vinylTrack.trackIndex, r.vinylTrack.position, r.review.status])).toEqual([
+        [1, 'A1', 'matched'],
+        [2, 'A2', 'matched'],
+        [3, 'B1', 'confirmedMissing'],
+      ]);
+      expect(reviews[0].review).toMatchObject({ mp3Id: 'l1', decisionId: null });
+      expect(reviews[1].review).toMatchObject({ mp3Id: 'l4', decisionId: 'vm2' });
+      // Only this record's decisions are read.
+      const [read] = calls.filter(call => call.table === TABLE);
+      expect(argsOf(read, 'eq')).toEqual([['physical_media_id', 'r1']]);
+      expect(calls.filter(call => call.table !== TABLE)).toEqual([]);
+    });
+
+    it('leaves core-title and fuzzy candidates in review when nothing is saved', async () => {
+      mockSupabase({ [TABLE]: [] });
+
+      const reviews = await VinylMatchService.getRecordReview(R1, LIBRARY.local_mp3s);
+
+      expect(reviews.map(r => r.review.status)).toEqual(['matched', 'review', 'review']);
+      expect(reviews[1].review).toMatchObject({ candidate: { id: 'l2' }, tier: 2 });
+      expect(reviews[2].review).toMatchObject({ candidate: null, tier: null });
+    });
+
+    it('reads nothing for a record with only headings', async () => {
+      const calls = mockSupabase({});
+      const headingsOnly = { ...R1, tracklist: [{ position: '', title: 'Side A', type_: 'heading' }] } as typeof R1;
+
+      expect(await VinylMatchService.getRecordReview(headingsOnly, LIBRARY.local_mp3s)).toEqual([]);
+      expect(calls).toEqual([]);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
   // bulkAutoConfirmTier1
   // ---------------------------------------------------------------------------
 

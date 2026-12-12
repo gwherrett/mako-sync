@@ -4,30 +4,32 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
-import type { ReviewItem } from '@/services/manualMatch.service';
+import type { QueueReviewItem } from '@/services/reviewQueue.service';
 import type { LocalTrack } from '@/services/trackMatchingEngine';
 import { LocalTrackCombobox } from './LocalTrackCombobox';
-import { getRowActions, getTierBadge, localTrackTitle } from './reviewQueue.utils';
+import { QueueTrackCell } from './QueueTrackCell';
+import { getRowActions, getTierBadge, localTrackTitle, queueRowDisplay, queueRowKey } from './reviewQueue.utils';
 
 interface ReviewQueueTableProps {
-  items: ReviewItem[];
+  /** Rows from any source: Spotify likes and record tracks. */
+  items: QueueReviewItem[];
   /** Every local file the user has, for the picker. */
   localTracks: LocalTrack[];
-  /** Spotify track ids with a decision being saved. Their buttons are disabled. */
-  pendingIds: ReadonlySet<string>;
+  /** `queueRowKey`s of tracks with a decision being saved. Their buttons are disabled. */
+  pendingKeys: ReadonlySet<string>;
   /** Accept the row's suggested candidate. */
-  onConfirm: (item: ReviewItem) => void;
+  onConfirm: (item: QueueReviewItem) => void;
   /** Use `localTrack` as the match. On a row with a candidate, this also rejects the candidate. */
-  onPick: (item: ReviewItem, localTrack: LocalTrack) => void;
+  onPick: (item: QueueReviewItem, localTrack: LocalTrack) => void;
   /** Record that the track has no local copy. */
-  onConfirmMissing: (item: ReviewItem) => void;
+  onConfirmMissing: (item: QueueReviewItem) => void;
 }
 
-/** One row per Spotify track that needs a decision. Every action saves straight away. */
+/** One row per track that needs a decision. Every action saves straight away. */
 export function ReviewQueueTable({
   items,
   localTracks,
-  pendingIds,
+  pendingKeys,
   onConfirm,
   onPick,
   onConfirmMissing,
@@ -44,18 +46,23 @@ export function ReviewQueueTable({
       </TableHeader>
       <TableBody>
         {items.map(item => {
-          const { spotifyTrack, candidate } = item;
+          const { candidate } = item;
+          const key = queueRowKey(item);
           const badge = getTierBadge(item);
           const actions = getRowActions(item);
-          const isPending = pendingIds.has(spotifyTrack.id);
+          const isPending = pendingKeys.has(key);
           // The picker never offers the candidate being rejected, or files rejected before.
           const excludeIds = candidate ? [...item.rejectedMp3Ids, candidate.id] : item.rejectedMp3Ids;
 
           return (
-            <TableRow key={spotifyTrack.id} data-tier={item.tier ?? 'none'} className={cn(isPending && 'opacity-60')}>
+            <TableRow
+              key={key}
+              data-tier={item.tier ?? 'none'}
+              data-source={item.source}
+              className={cn(isPending && 'opacity-60')}
+            >
               <TableCell className="align-top">
-                <div className="font-medium">{spotifyTrack.title}</div>
-                <div className="text-sm text-muted-foreground">{spotifyTrack.artist}</div>
+                <QueueTrackCell row={item} />
               </TableCell>
               <TableCell className="align-top">
                 <Badge variant="outline" className={cn('whitespace-nowrap', badge.className)}>
@@ -87,7 +94,7 @@ export function ReviewQueueTable({
                     <LocalTrackCombobox
                       localTracks={localTracks}
                       excludeIds={excludeIds}
-                      preferredArtist={spotifyTrack.primary_artist || spotifyTrack.artist}
+                      preferredArtist={queueRowDisplay(item).preferredArtist}
                       onSelect={localTrack => onPick(item, localTrack)}
                     >
                       {actions.includes('reject') ? (

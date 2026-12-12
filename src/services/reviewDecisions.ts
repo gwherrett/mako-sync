@@ -140,10 +140,6 @@ export function groupDecisionsByKey<D>(
   return byKey;
 }
 
-function confirmedDecision<D extends ReviewDecision>(decisions: D[]): D | undefined {
-  return decisions.find(decision => decision.is_confirmed === true);
-}
-
 function rejectedMp3Ids(decisions: ReviewDecision[]): Set<string> {
   const ids = new Set<string>();
   for (const decision of decisions) {
@@ -152,17 +148,67 @@ function rejectedMp3Ids(decisions: ReviewDecision[]): Set<string> {
   return ids;
 }
 
-/** The engine's candidate, unless the person already rejected it. */
-function liveCandidate(match: EngineVerdict, rejected: Set<string>): LocalTrack | null {
-  const candidate = match.matchedLocalTrack;
-  if (!match.matched || !candidate || rejected.has(candidate.id)) return null;
-  return candidate;
+/** Where one track stands: the engine's verdict with the person's saved decisions applied. */
+export type TrackReviewStatus =
+  | {
+      /** A confirmed match, saved or (for an unsaved Tier 1 result) not yet saved. */
+      status: 'matched';
+      mp3Id: string;
+      /** The confirmed row, or null for a Tier 1 result auto-confirm hasn't written yet. */
+      decisionId: string | null;
+      /** The engine's Tier 1 file, when it is the matched file. Absent for a person's other pick. */
+      tier1Track?: LocalTrack;
+    }
+  | {
+      /** Confirmed as having no local copy. */
+      status: 'confirmedMissing';
+      decision: ReviewDecision;
+    }
+  | {
+      /** Still needs a decision. */
+      status: 'review';
+      /** The engine's suggestion. Null when the engine found none or the person rejected it. */
+      candidate: LocalTrack | null;
+      tier: 2 | 3 | null;
+      similarity?: number;
+      rejectedMp3Ids: string[];
+    };
+
+/**
+ * The one place the review rules live. A saved decision always wins over the engine: a
+ * confirmed row decides the track, and a rejected pair is never suggested again. Only a
+ * Tier 1 result counts as matched without a decision.
+ */
+export function trackReviewStatus(match: EngineVerdict, decisions: ReviewDecision[]): TrackReviewStatus {
+  const confirmed = decisions.find(decision => decision.is_confirmed === true);
+  if (confirmed) {
+    if (confirmed.mp3_id === null) return { status: 'confirmedMissing', decision: confirmed };
+    const tier1Track =
+      match.tier === 1 && match.matchedLocalTrack?.id === confirmed.mp3_id ? match.matchedLocalTrack : undefined;
+    return { status: 'matched', mp3Id: confirmed.mp3_id, decisionId: confirmed.id, ...(tier1Track ? { tier1Track } : {}) };
+  }
+
+  const rejected = rejectedMp3Ids(decisions);
+  const engineCandidate = match.matchedLocalTrack;
+  const candidate = match.matched && engineCandidate && !rejected.has(engineCandidate.id) ? engineCandidate : null;
+
+  if (candidate && match.tier === 1) {
+    return { status: 'matched', mp3Id: candidate.id, decisionId: null, tier1Track: candidate };
+  }
+
+  const tier = candidate && (match.tier === 2 || match.tier === 3) ? match.tier : null;
+  return {
+    status: 'review',
+    candidate: tier ? candidate : null,
+    tier,
+    ...(tier === 3 && match.similarity !== undefined ? { similarity: match.similarity } : {}),
+    rejectedMp3Ids: [...rejected],
+  };
 }
 
 /**
- * Sort engine results into review groups. A saved decision always wins over the engine:
- * a track with a confirmed row is never queued, and a rejected pair is never suggested again.
- * - `autoConfirmed`: Tier 1 results.
+ * Sort engine results into review groups, by `trackReviewStatus`:
+ * - `autoConfirmed`: Tier 1 results, saved or not yet saved.
  * - `toReview`: Tier 2, Tier 3 and no-match results with no confirmed row. A rejected
  *   candidate is dropped, which leaves the track in the queue with no candidate.
  * - `confirmedMissing`: tracks confirmed as having no local copy.
@@ -175,41 +221,24 @@ export function groupForReview<S extends object>(
   const groups: ReviewGroups<S> = { autoConfirmed: [], toReview: [], confirmedMissing: [] };
 
   for (const { subject, key, match } of inputs) {
-    const decisions = decisionsByKey.get(key) ?? [];
-    const confirmed = confirmedDecision(decisions);
+    const review = trackReviewStatus(match, decisionsByKey.get(key) ?? []);
 
-    if (confirmed) {
-      if (confirmed.mp3_id === null) {
-        groups.confirmedMissing.push({
-          ...subject,
-          trackMatchId: confirmed.id,
-          failureCategory: confirmed.failure_category,
-          notes: confirmed.notes,
-          reviewedAt: confirmed.reviewed_at,
-        });
-      } else if (match.tier === 1 && match.matchedLocalTrack?.id === confirmed.mp3_id) {
-        groups.autoConfirmed.push({ ...subject, localTrack: match.matchedLocalTrack, trackMatchId: confirmed.id });
+    if (review.status === 'confirmedMissing') {
+      groups.confirmedMissing.push({
+        ...subject,
+        trackMatchId: review.decision.id,
+        failureCategory: review.decision.failure_category,
+        notes: review.decision.notes,
+        reviewedAt: review.decision.reviewed_at,
+      });
+    } else if (review.status === 'matched') {
+      if (review.tier1Track) {
+        groups.autoConfirmed.push({ ...subject, localTrack: review.tier1Track, trackMatchId: review.decisionId });
       }
-      // Any other confirmed row is a person's pick that overrides the engine: already decided.
-      continue;
+    } else {
+      const { status: _status, ...item } = review;
+      groups.toReview.push({ ...subject, ...item });
     }
-
-    const rejected = rejectedMp3Ids(decisions);
-    const candidate = liveCandidate(match, rejected);
-
-    if (candidate && match.tier === 1) {
-      groups.autoConfirmed.push({ ...subject, localTrack: candidate, trackMatchId: null });
-      continue;
-    }
-
-    const tier = candidate && (match.tier === 2 || match.tier === 3) ? match.tier : null;
-    groups.toReview.push({
-      ...subject,
-      candidate: tier ? candidate : null,
-      tier,
-      ...(tier === 3 && match.similarity !== undefined ? { similarity: match.similarity } : {}),
-      rejectedMp3Ids: [...rejected],
-    });
   }
 
   return groups;
@@ -225,11 +254,8 @@ export function tier1ToConfirm<S extends object>(
 ): { input: GroupInput<S>; mp3Id: string }[] {
   const toConfirm: { input: GroupInput<S>; mp3Id: string }[] = [];
   for (const input of inputs) {
-    if (input.match.tier !== 1) continue;
-    const decisions = decisionsByKey.get(input.key) ?? [];
-    if (confirmedDecision(decisions)) continue;
-    const candidate = liveCandidate(input.match, rejectedMp3Ids(decisions));
-    if (candidate) toConfirm.push({ input, mp3Id: candidate.id });
+    const review = trackReviewStatus(input.match, decisionsByKey.get(input.key) ?? []);
+    if (review.status === 'matched' && review.decisionId === null) toConfirm.push({ input, mp3Id: review.mp3Id });
   }
   return toConfirm;
 }
