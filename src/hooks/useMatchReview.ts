@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo } from 'react';
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/NewAuthContext';
 import { useToast } from '@/hooks/use-toast';
 import {
@@ -9,6 +9,8 @@ import {
   type ConfirmedMissingTrack,
   type RejectCandidateOptions,
   type ReviewCandidates,
+  type ReviewItem,
+  type SpotifySubject,
 } from '@/services/manualMatch.service';
 import { DuplicateDetectionService } from '@/services/duplicateDetection.service';
 import { TrackMatchingService, type MatchCandidateFilters } from '@/services/trackMatching.service';
@@ -16,8 +18,9 @@ import type { SpotifyTrack } from '@/services/trackMatchingEngine';
 
 const QUERY_KEY = 'match_review';
 const FILTER_OPTIONS_QUERY_KEY = 'match_review_filter_options';
+const VINYL_FILTER_OPTIONS_QUERY_KEY = 'match_review_vinyl_filter_options';
 
-type ErrorToast = (toast: { title: string; description: string; variant: 'destructive' }) => void;
+export type ErrorToast = (toast: { title: string; description: string; variant: 'destructive' }) => void;
 
 export interface ConfirmMatchVariables {
   spotifyLikedId: string;
@@ -46,31 +49,135 @@ export interface UnlikeTrackVariables {
 /** The fields of a queued Spotify track that the Edit SuperGenre dialog changes. */
 export type SpotifyTrackGenrePatch = Pick<SpotifyTrack, 'super_genre' | 'super_genre_manual_override'>;
 
-/** The queue with the track gone from every group, as after an unlike. */
-export function withoutSpotifyTrack(queue: ReviewCandidates, spotifyLikedId: string): ReviewCandidates {
-  const keep = (item: { spotifyTrack: SpotifyTrack }) => item.spotifyTrack.id !== spotifyLikedId;
+/** The groups every review queue has, whatever its row types. */
+interface QueueGroups {
+  autoConfirmed: object[];
+  toReview: object[];
+  confirmedMissing: object[];
+}
+
+function isSpotifyRow(item: object, spotifyLikedId: string): boolean {
+  return 'spotifyTrack' in item && (item as SpotifySubject).spotifyTrack.id === spotifyLikedId;
+}
+
+/**
+ * The queue with the Spotify track gone from every group, as after an unlike. Works on the
+ * Spotify queue and the combined queue: rows from other sources are kept.
+ */
+export function withoutSpotifyTrack<Q extends QueueGroups>(queue: Q, spotifyLikedId: string): Q {
+  const keep = (item: object) => !isSpotifyRow(item, spotifyLikedId);
   return {
     ...queue,
     autoConfirmed: queue.autoConfirmed.filter(keep),
     toReview: queue.toReview.filter(keep),
     confirmedMissing: queue.confirmedMissing.filter(keep),
-  };
+  } as Q;
 }
 
 /** The queue with one Spotify track's fields changed in every group it appears in. */
-export function withSpotifyTrackPatched(
-  queue: ReviewCandidates,
+export function withSpotifyTrackPatched<Q extends QueueGroups>(
+  queue: Q,
   spotifyLikedId: string,
   patch: SpotifyTrackGenrePatch
-): ReviewCandidates {
-  const update = <T extends { spotifyTrack: SpotifyTrack }>(item: T): T =>
-    item.spotifyTrack.id === spotifyLikedId ? { ...item, spotifyTrack: { ...item.spotifyTrack, ...patch } } : item;
+): Q {
+  const update = (item: object) => {
+    if (!isSpotifyRow(item, spotifyLikedId)) return item;
+    const row = item as SpotifySubject;
+    return { ...row, spotifyTrack: { ...row.spotifyTrack, ...patch } };
+  };
   return {
     ...queue,
     autoConfirmed: queue.autoConfirmed.map(update),
     toReview: queue.toReview.map(update),
     confirmedMissing: queue.confirmedMissing.map(update),
+  } as Q;
+}
+
+/** The Confirmed Missing fields for a decision just saved. */
+export function confirmedMissingFields(trackMatchId: string, options?: ConfirmMissingOptions) {
+  return {
+    trackMatchId,
+    failureCategory: options?.failureCategory ?? null,
+    notes: options?.notes ?? null,
+    reviewedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Cache updates and error toasts shared by every review hook. `R` is a queue's review row
+ * and `M` its Confirmed Missing row.
+ */
+export function createReviewCacheActions<R, M>({
+  queryClient,
+  toast,
+  baseKey,
+}: {
+  queryClient: QueryClient;
+  toast: ErrorToast;
+  baseKey: QueryKey;
+}) {
+  type Queue = { toReview: R[]; confirmedMissing: M[] };
+
+  // Not returned from onSuccess: the refetch re-runs the whole match, and a decision
+  // shouldn't stay pending until that finishes.
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: baseKey });
+  };
+  const failWith = (title: string) => (error: Error) => {
+    toast({ title, description: error.message, variant: 'destructive' });
+  };
+  // The decided track leaves the queue straight away, and a track confirmed missing joins
+  // Confirmed Missing (when `toMissing` is given). The refetch then reconciles.
+  const decided = (isTrack: (item: R) => boolean, toMissing?: (item: R) => M) => {
+    queryClient.setQueriesData<Queue>({ queryKey: baseKey }, queue => {
+      if (!queue) return queue;
+      const item = queue.toReview.find(isTrack);
+      return {
+        ...queue,
+        toReview: queue.toReview.filter(i => !isTrack(i)),
+        confirmedMissing: item && toMissing ? [...queue.confirmedMissing, toMissing(item)] : queue.confirmedMissing,
+      };
+    });
+    invalidate();
+  };
+  // An undone confirmed-missing row leaves that list straight away. The refetch puts the
+  // track back in the queue.
+  const undone = (isRow: (item: M) => boolean) => {
+    queryClient.setQueriesData<Queue>({ queryKey: baseKey }, queue =>
+      queue && { ...queue, confirmedMissing: queue.confirmedMissing.filter(item => !isRow(item)) }
+    );
+    invalidate();
+  };
+  const unliked = (spotifyLikedId: string) => {
+    queryClient.setQueriesData<QueueGroups>({ queryKey: baseKey }, queue =>
+      queue && withoutSpotifyTrack(queue, spotifyLikedId)
+    );
+    invalidate();
+  };
+
+  return { invalidate, failWith, decided, undone, unliked };
+}
+
+/** A review query: fetched only on demand, with a toast when it fails. */
+export function useReviewQuery<T>(queryKey: QueryKey, enabled: boolean, queryFn: () => Promise<T>) {
+  const { toast } = useToast();
+  const query = useQuery({
+    queryKey,
+    enabled,
+    queryFn,
+    // The fetch re-runs the whole match, so it only happens on Load and after a decision.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+
+  const queryError = query.error;
+  useEffect(() => {
+    if (queryError) {
+      toast({ title: 'Could not load review queue', description: queryError.message, variant: 'destructive' });
+    }
+  }, [queryError, toast]);
+
+  return query;
 }
 
 /** Every review queue a user has loaded shares this prefix, so one invalidation covers them all. */
@@ -88,9 +195,9 @@ export function matchReviewQueryKey(userId: string | undefined, filters: MatchCa
 }
 
 /**
- * Mutation options for every review write. Each one invalidates the review queue on success
- * and shows a destructive toast on error. Built outside the hook so it can be tested with a
- * plain QueryClient.
+ * Mutation options for every Spotify review write. Each one invalidates the review queue on
+ * success and shows a destructive toast on error. Built outside the hook so it can be tested
+ * with a plain QueryClient.
  */
 export function createMatchReviewMutations({
   queryClient,
@@ -101,42 +208,12 @@ export function createMatchReviewMutations({
   toast: ErrorToast;
   userId: string | undefined;
 }) {
-  const baseKey = matchReviewBaseKey(userId);
-  // Not returned from onSuccess: the refetch re-runs the whole match, and a decision
-  // shouldn't stay pending until that finishes.
-  const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey: baseKey });
-  };
-  const failWith = (title: string) => (error: Error) => {
-    toast({ title, description: error.message, variant: 'destructive' });
-  };
-  // The decided track leaves the queue straight away, and a track confirmed missing joins
-  // Confirmed Missing. The refetch then reconciles.
-  const decided = (spotifyLikedId: string, missing?: { trackMatchId: string; options?: ConfirmMissingOptions }) => {
-    queryClient.setQueriesData<ReviewCandidates>({ queryKey: baseKey }, queue => {
-      if (!queue) return queue;
-      const item = queue.toReview.find(i => i.spotifyTrack.id === spotifyLikedId);
-      const confirmedMissing: ConfirmedMissingTrack[] =
-        item && missing
-          ? [
-              ...queue.confirmedMissing,
-              {
-                trackMatchId: missing.trackMatchId,
-                spotifyTrack: item.spotifyTrack,
-                failureCategory: missing.options?.failureCategory ?? null,
-                notes: missing.options?.notes ?? null,
-                reviewedAt: new Date().toISOString(),
-              },
-            ]
-          : queue.confirmedMissing;
-      return {
-        ...queue,
-        toReview: queue.toReview.filter(i => i.spotifyTrack.id !== spotifyLikedId),
-        confirmedMissing,
-      };
-    });
-    invalidate();
-  };
+  const { invalidate, failWith, decided, undone, unliked } = createReviewCacheActions<ReviewItem, ConfirmedMissingTrack>({
+    queryClient,
+    toast,
+    baseKey: matchReviewBaseKey(userId),
+  });
+  const isTrack = (spotifyLikedId: string) => (item: ReviewItem) => item.spotifyTrack.id === spotifyLikedId;
 
   return {
     bulkAutoConfirmTier1: {
@@ -150,7 +227,7 @@ export function createMatchReviewMutations({
     confirmMatch: {
       mutationFn: ({ spotifyLikedId, mp3Id, options }: ConfirmMatchVariables) =>
         ManualMatchService.confirmMatch(spotifyLikedId, mp3Id, options),
-      onSuccess: (_id: string, { spotifyLikedId }: ConfirmMatchVariables) => decided(spotifyLikedId),
+      onSuccess: (_id: string, { spotifyLikedId }: ConfirmMatchVariables) => decided(isTrack(spotifyLikedId)),
       onError: failWith('Could not confirm match'),
     },
     rejectCandidate: {
@@ -163,22 +240,15 @@ export function createMatchReviewMutations({
       mutationFn: ({ spotifyLikedId, options }: ConfirmMissingVariables) =>
         ManualMatchService.confirmTrueMissing(spotifyLikedId, options),
       onSuccess: (trackMatchId: string, { spotifyLikedId, options }: ConfirmMissingVariables) =>
-        decided(spotifyLikedId, { trackMatchId, options }),
+        decided(isTrack(spotifyLikedId), item => ({
+          spotifyTrack: item.spotifyTrack,
+          ...confirmedMissingFields(trackMatchId, options),
+        })),
       onError: failWith('Could not confirm missing'),
     },
     undoDecision: {
       mutationFn: (trackMatchId: string) => ManualMatchService.undoDecision(trackMatchId),
-      // An undone confirmed-missing row leaves that list straight away. The refetch puts
-      // the track back in the queue.
-      onSuccess: (_result: void, trackMatchId: string) => {
-        queryClient.setQueriesData<ReviewCandidates>({ queryKey: baseKey }, queue =>
-          queue && {
-            ...queue,
-            confirmedMissing: queue.confirmedMissing.filter(item => item.trackMatchId !== trackMatchId),
-          }
-        );
-        invalidate();
-      },
+      onSuccess: (_result: void, trackMatchId: string) => undone(item => item.trackMatchId === trackMatchId),
       onError: failWith('Could not undo decision'),
     },
     unlikeTrack: {
@@ -187,12 +257,7 @@ export function createMatchReviewMutations({
         return DuplicateDetectionService.unlikeTrack(spotifyId, userId);
       },
       // Unliking deletes the spotify_liked row, and its track_matches rows cascade with it.
-      onSuccess: (_result: void, { spotifyLikedId }: UnlikeTrackVariables) => {
-        queryClient.setQueriesData<ReviewCandidates>({ queryKey: baseKey }, queue =>
-          queue && withoutSpotifyTrack(queue, spotifyLikedId)
-        );
-        invalidate();
-      },
+      onSuccess: (_result: void, { spotifyLikedId }: UnlikeTrackVariables) => unliked(spotifyLikedId),
       onError: failWith('Failed to unlike'),
     },
   };
@@ -208,21 +273,11 @@ export function useMatchReview(filters: MatchCandidateFilters | null) {
   const queryClient = useQueryClient();
   const userId = user?.id;
 
-  const query = useQuery({
-    queryKey: matchReviewQueryKey(userId, filters),
-    enabled: !!userId && filters !== null,
-    queryFn: () => ManualMatchService.getCandidatesForReview(userId!, filters!),
-    // The fetch re-runs the whole match, so it only happens on Load and after a decision.
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-  });
-
-  const queryError = query.error;
-  useEffect(() => {
-    if (queryError) {
-      toast({ title: 'Could not load review queue', description: queryError.message, variant: 'destructive' });
-    }
-  }, [queryError, toast]);
+  const query = useReviewQuery(
+    matchReviewQueryKey(userId, filters),
+    !!userId && filters !== null,
+    () => ManualMatchService.getCandidatesForReview(userId!, filters!)
+  );
 
   const mutations = useMemo(
     () => createMatchReviewMutations({ queryClient, toast, userId }),
@@ -265,16 +320,31 @@ export function useMatchReview(filters: MatchCandidateFilters | null) {
 }
 
 /** Genre and artist options for the review filters, narrowed by the supergenre. */
-export function useReviewFilterOptions(superGenre: string) {
+export function useReviewFilterOptions(superGenre: string, enabled = true) {
   const { user } = useAuth();
   const userId = user?.id;
 
   const { data: pairs = [], isLoading } = useQuery({
     queryKey: [FILTER_OPTIONS_QUERY_KEY, userId, superGenre],
-    enabled: !!userId,
+    enabled: !!userId && enabled,
     queryFn: () => TrackMatchingService.fetchGenreArtistPairs(userId!, superGenre),
     staleTime: 5 * 60 * 1000,
   });
 
-  return { pairs, isLoading };
+  return { pairs, isLoading: enabled && isLoading };
+}
+
+/** Style and artist options for the vinyl review filters, narrowed by the supergenre. */
+export function useVinylFilterOptions(superGenre: string, enabled = true) {
+  const { user } = useAuth();
+  const userId = user?.id;
+
+  const { data: pairs = [], isLoading } = useQuery({
+    queryKey: [VINYL_FILTER_OPTIONS_QUERY_KEY, userId, superGenre],
+    enabled: !!userId && enabled,
+    queryFn: () => TrackMatchingService.fetchStyleArtistPairs(userId!, superGenre),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  return { pairs, isLoading: enabled && isLoading };
 }

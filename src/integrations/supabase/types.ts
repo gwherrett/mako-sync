@@ -531,6 +531,72 @@ export type Database = {
         }
         Relationships: []
       }
+      vinyl_track_matches: {
+        Row: {
+          failure_category: string | null
+          id: string
+          is_confirmed: boolean | null
+          match_confidence: number | null
+          match_method: string | null
+          matched_at: string | null
+          mp3_id: string | null
+          notes: string | null
+          physical_media_id: string
+          reviewed_at: string | null
+          source: string
+          track_index: number
+          track_position: string
+          track_title: string
+        }
+        Insert: {
+          failure_category?: string | null
+          id?: string
+          is_confirmed?: boolean | null
+          match_confidence?: number | null
+          match_method?: string | null
+          matched_at?: string | null
+          mp3_id?: string | null
+          notes?: string | null
+          physical_media_id: string
+          reviewed_at?: string | null
+          source?: string
+          track_index: number
+          track_position: string
+          track_title: string
+        }
+        Update: {
+          failure_category?: string | null
+          id?: string
+          is_confirmed?: boolean | null
+          match_confidence?: number | null
+          match_method?: string | null
+          matched_at?: string | null
+          mp3_id?: string | null
+          notes?: string | null
+          physical_media_id?: string
+          reviewed_at?: string | null
+          source?: string
+          track_index?: number
+          track_position?: string
+          track_title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vinyl_track_matches_mp3_id_fkey"
+            columns: ["mp3_id"]
+            isOneToOne: false
+            referencedRelation: "local_mp3s"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vinyl_track_matches_physical_media_id_fkey"
+            columns: ["physical_media_id"]
+            isOneToOne: false
+            referencedRelation: "physical_media"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       v_effective_spotify_genre_map: {

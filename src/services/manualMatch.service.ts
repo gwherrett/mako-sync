@@ -1,80 +1,66 @@
 import { supabase } from '@/integrations/supabase/client';
 import type { Tables, TablesInsert } from '@/integrations/supabase/types';
-import { withTimeout } from '@/utils/promiseUtils';
 import {
   TrackMatchingService,
   fetchAllPages,
   type MatchCandidateFilters,
 } from './trackMatching.service';
 import type { LocalTrack, MatchResult, SpotifyTrack } from './trackMatchingEngine';
+import {
+  TIER_MATCH_METHOD,
+  groupDecisionsByKey,
+  groupForReview,
+  nowIso,
+  tier1ToConfirm,
+  timedWrite,
+  upsertInBatches,
+  type AutoConfirmedOf,
+  type ConfirmMatchOptions,
+  type ConfirmMissingOptions,
+  type ConfirmedMissingOf,
+  type GroupInput,
+  type RejectCandidateOptions,
+  type ReviewGroups,
+  type ReviewItemOf,
+} from './reviewDecisions';
 
 /**
- * Reads and writes manual match review decisions in `track_matches`
- * (docs/plans/manual-match-review.md, Part 1, Phase 3).
- *
- * Row semantics (is_confirmed is tri-state):
- *   true  = confirmed match, or confirmed missing when mp3_id IS NULL
- *   false = rejected candidate
- *   null  = engine suggestion, not yet reviewed
+ * Reads and writes manual match review decisions for Spotify tracks in `track_matches`
+ * (docs/plans/manual-match-review.md, Part 1, Phase 3). The grouping rules and row semantics
+ * are shared with vinyl, in reviewDecisions.ts.
  *
  * Every `spotifyLikedId` is `spotify_liked.id` (the uuid `track_matches.spotify_track_id`
  * points at), never Spotify's own `spotify_id`.
  */
 
-/** Rows per upsert. Bigger batches time out on large libraries (CLAUDE.md, Batch Processing). */
-export const DB_BATCH_SIZE = 100;
-const WRITE_TIMEOUT_MS = 30000;
-
-/** The `track_matches.match_method` values the review flow writes. */
-export type MatchMethod = 'tier1_exact' | 'tier2_core' | 'tier3_fuzzy' | 'manual';
-
-/** Who created a `track_matches` row. */
-export type MatchSource = 'engine' | 'human';
-
-/** The match_method for a result from each engine tier. */
-export const TIER_MATCH_METHOD: Record<1 | 2 | 3, MatchMethod> = {
-  1: 'tier1_exact',
-  2: 'tier2_core',
-  3: 'tier3_fuzzy',
-};
+export {
+  DB_BATCH_SIZE,
+  TIER_MATCH_METHOD,
+  type ConfirmMatchOptions,
+  type ConfirmMissingOptions,
+  type MatchMethod,
+  type MatchSource,
+  type RejectCandidateOptions,
+} from './reviewDecisions';
 
 export type TrackMatchDecision = Tables<'track_matches'>;
 type TrackMatchInsert = TablesInsert<'track_matches'>;
 
-/** A Tier 1 result. The engine is trusted at this tier, so it isn't queued for review. */
-export interface AutoConfirmedMatch {
+/** What every Spotify review row carries. */
+export interface SpotifySubject {
   spotifyTrack: SpotifyTrack;
-  localTrack: LocalTrack;
-  /** The confirmed row, or null until `bulkAutoConfirmTier1` writes it. */
-  trackMatchId: string | null;
 }
+
+/** A Spotify Tier 1 result. */
+export type AutoConfirmedMatch = AutoConfirmedOf<SpotifySubject>;
 
 /** A Spotify track that still needs a decision. */
-export interface ReviewItem {
-  spotifyTrack: SpotifyTrack;
-  /** The engine's suggestion. Null when the engine found none or the person rejected it. */
-  candidate: LocalTrack | null;
-  /** The tier that suggested `candidate`, or null when there is no candidate. */
-  tier: 2 | 3 | null;
-  /** Title similarity in percent, for Tier 3 candidates. */
-  similarity?: number;
-  /** Local files already rejected for this track, so a picker can leave them out. */
-  rejectedMp3Ids: string[];
-}
+export type ReviewItem = ReviewItemOf<SpotifySubject>;
 
 /** A Spotify track the person confirmed has no local copy. */
-export interface ConfirmedMissingTrack {
-  trackMatchId: string;
-  spotifyTrack: SpotifyTrack;
-  failureCategory: string | null;
-  notes: string | null;
-  reviewedAt: string | null;
-}
+export type ConfirmedMissingTrack = ConfirmedMissingOf<SpotifySubject>;
 
-export interface ReviewCandidates {
-  autoConfirmed: AutoConfirmedMatch[];
-  toReview: ReviewItem[];
-  confirmedMissing: ConfirmedMissingTrack[];
+export interface ReviewCandidates extends ReviewGroups<SpotifySubject> {
   /**
    * Every local track the user has, for search-and-pick. Not scoped to the filters like the
    * engine's candidates: a manual pick is most needed when the file's artist tag differs
@@ -83,43 +69,11 @@ export interface ReviewCandidates {
   localTracks: LocalTrack[];
 }
 
-export interface ConfirmMatchOptions {
-  method: MatchMethod;
-  /** Tier 3 similarity in percent. Leave out for other tiers and manual picks. */
-  confidence?: number | null;
-  source: MatchSource;
-}
-
-export interface RejectCandidateOptions {
-  /** The tier that suggested the rejected file, so the row records which tier got it wrong. */
-  method: MatchMethod;
-  /** Why the engine got it wrong. Same vocabulary as `FailureCategory` in the eval fixtures. */
-  failureCategory?: string | null;
-  notes?: string | null;
-}
-
-export interface ConfirmMissingOptions {
-  failureCategory?: string | null;
-  notes?: string | null;
-}
-
 /** Engine results for the filters, plus every decision already saved for those tracks. */
 interface ReviewState {
-  results: MatchResult[];
+  inputs: GroupInput<SpotifySubject>[];
   localTracks: LocalTrack[];
   decisionsByTrack: Map<string, TrackMatchDecision[]>;
-}
-
-function nowIso(): string {
-  return new Date().toISOString();
-}
-
-/**
- * Run a write with withTimeout. Pass the query already converted with `.then(r => r)`; its type
- * is PromiseLike, so it is wrapped in a real Promise here.
- */
-function timedWrite<T>(query: PromiseLike<T>, label: string): Promise<T> {
-  return withTimeout(Promise.resolve(query), WRITE_TIMEOUT_MS, `${label} timed out`);
 }
 
 /** Group a user's decisions by Spotify track, keeping only the tracks in `spotifyLikedIds`. */
@@ -127,8 +81,7 @@ async function fetchDecisions(
   userId: string,
   spotifyLikedIds: Set<string>
 ): Promise<Map<string, TrackMatchDecision[]>> {
-  const decisionsByTrack = new Map<string, TrackMatchDecision[]>();
-  if (spotifyLikedIds.size === 0) return decisionsByTrack;
+  if (spotifyLikedIds.size === 0) return new Map();
 
   // One paginated read of the user's decisions. Filtering by id list instead would need one
   // request per few hundred ids to keep the URL short, which is slower for a full library.
@@ -146,94 +99,24 @@ async function fetchDecisions(
     'fetch track matches'
   );
 
-  for (const row of rows) {
-    if (!spotifyLikedIds.has(row.spotify_track_id)) continue;
-    const decisions = decisionsByTrack.get(row.spotify_track_id);
-    if (decisions) decisions.push(row);
-    else decisionsByTrack.set(row.spotify_track_id, [row]);
-  }
-  return decisionsByTrack;
+  return groupDecisionsByKey(rows, row => row.spotify_track_id, spotifyLikedIds);
 }
 
-async function loadReviewState(userId: string, filters: MatchCandidateFilters): Promise<ReviewState> {
-  const { results, allLocalTracks: localTracks } = await TrackMatchingService.getMatchCandidates(userId, filters);
+function toGroupInput(result: MatchResult): GroupInput<SpotifySubject> {
+  return { subject: { spotifyTrack: result.spotifyTrack }, key: result.spotifyTrack.id, match: result };
+}
+
+async function loadReviewState(
+  userId: string,
+  filters: MatchCandidateFilters,
+  localTracks?: LocalTrack[]
+): Promise<ReviewState> {
+  const { results, allLocalTracks } = await TrackMatchingService.getMatchCandidates(userId, filters, localTracks);
   const decisionsByTrack = await fetchDecisions(
     userId,
     new Set(results.map(result => result.spotifyTrack.id))
   );
-  return { results, localTracks, decisionsByTrack };
-}
-
-function confirmedDecision(decisions: TrackMatchDecision[]): TrackMatchDecision | undefined {
-  return decisions.find(decision => decision.is_confirmed === true);
-}
-
-function rejectedMp3Ids(decisions: TrackMatchDecision[]): Set<string> {
-  const ids = new Set<string>();
-  for (const decision of decisions) {
-    if (decision.is_confirmed === false && decision.mp3_id) ids.add(decision.mp3_id);
-  }
-  return ids;
-}
-
-/** The engine's candidate, unless the person already rejected it. */
-function liveCandidate(result: MatchResult, rejected: Set<string>): LocalTrack | null {
-  const candidate = result.matchedLocalTrack;
-  if (!result.matched || !candidate || rejected.has(candidate.id)) return null;
-  return candidate;
-}
-
-/**
- * Sort engine results into review groups. A saved decision always wins over the engine:
- * a track with a confirmed row is never queued, and a rejected pair is never suggested again.
- */
-function groupForReview({ results, localTracks, decisionsByTrack }: ReviewState): ReviewCandidates {
-  const groups: ReviewCandidates = { autoConfirmed: [], toReview: [], confirmedMissing: [], localTracks };
-
-  for (const result of results) {
-    const { spotifyTrack } = result;
-    const decisions = decisionsByTrack.get(spotifyTrack.id) ?? [];
-    const confirmed = confirmedDecision(decisions);
-
-    if (confirmed) {
-      if (confirmed.mp3_id === null) {
-        groups.confirmedMissing.push({
-          trackMatchId: confirmed.id,
-          spotifyTrack,
-          failureCategory: confirmed.failure_category,
-          notes: confirmed.notes,
-          reviewedAt: confirmed.reviewed_at,
-        });
-      } else if (result.tier === 1 && result.matchedLocalTrack?.id === confirmed.mp3_id) {
-        groups.autoConfirmed.push({
-          spotifyTrack,
-          localTrack: result.matchedLocalTrack,
-          trackMatchId: confirmed.id,
-        });
-      }
-      // Any other confirmed row is a person's pick that overrides the engine: already decided.
-      continue;
-    }
-
-    const rejected = rejectedMp3Ids(decisions);
-    const candidate = liveCandidate(result, rejected);
-
-    if (candidate && result.tier === 1) {
-      groups.autoConfirmed.push({ spotifyTrack, localTrack: candidate, trackMatchId: null });
-      continue;
-    }
-
-    const tier = candidate && (result.tier === 2 || result.tier === 3) ? result.tier : null;
-    groups.toReview.push({
-      spotifyTrack,
-      candidate: tier ? candidate : null,
-      tier,
-      ...(tier === 3 && result.similarity !== undefined ? { similarity: result.similarity } : {}),
-      rejectedMp3Ids: [...rejected],
-    });
-  }
-
-  return groups;
+  return { inputs: results.map(toGroupInput), localTracks: allLocalTracks, decisionsByTrack };
 }
 
 async function upsertDecision(row: TrackMatchInsert, label: string): Promise<string> {
@@ -272,18 +155,17 @@ async function rejectUnreviewedSuggestions(spotifyLikedId: string, reviewedAt: s
 
 export class ManualMatchService {
   /**
-   * Engine results for the filters, sorted into review groups using the decisions already saved:
-   * - `autoConfirmed`: Tier 1 results.
-   * - `toReview`: Tier 2, Tier 3 and no-match results with no confirmed row. A rejected
-   *   candidate is dropped, which leaves the track in the queue with no candidate.
-   * - `confirmedMissing`: tracks confirmed as having no local copy.
-   * A track whose confirmed row is a person's pick of another file is in none of the groups.
+   * Engine results for the filters, sorted into review groups using the decisions already
+   * saved (see `groupForReview` for the rules). Pass `localTracks` to reuse a corpus already
+   * loaded.
    */
   static async getCandidatesForReview(
     userId: string,
-    filters: MatchCandidateFilters = {}
+    filters: MatchCandidateFilters = {},
+    localTracks?: LocalTrack[]
   ): Promise<ReviewCandidates> {
-    const groups = groupForReview(await loadReviewState(userId, filters));
+    const { inputs, localTracks: allLocalTracks, decisionsByTrack } = await loadReviewState(userId, filters, localTracks);
+    const groups = { ...groupForReview(inputs, decisionsByTrack), localTracks: allLocalTracks };
     console.log(
       `🧾 Review queue: ${groups.toReview.length} to review, ${groups.autoConfirmed.length} exact, ` +
       `${groups.confirmedMissing.length} confirmed missing`
@@ -296,40 +178,27 @@ export class ManualMatchService {
    * Skips tracks that already have a confirmed row, and pairs the person rejected.
    * Returns the number of rows written.
    */
-  static async bulkAutoConfirmTier1(userId: string, filters: MatchCandidateFilters = {}): Promise<number> {
-    const { results, decisionsByTrack } = await loadReviewState(userId, filters);
+  static async bulkAutoConfirmTier1(
+    userId: string,
+    filters: MatchCandidateFilters = {},
+    localTracks?: LocalTrack[]
+  ): Promise<number> {
+    const { inputs, decisionsByTrack } = await loadReviewState(userId, filters, localTracks);
 
-    const rows: TrackMatchInsert[] = [];
-    for (const result of results) {
-      if (result.tier !== 1) continue;
-      const decisions = decisionsByTrack.get(result.spotifyTrack.id) ?? [];
-      if (confirmedDecision(decisions)) continue;
-      const candidate = liveCandidate(result, rejectedMp3Ids(decisions));
-      if (!candidate) continue;
+    const rows: TrackMatchInsert[] = tier1ToConfirm(inputs, decisionsByTrack).map(({ input, mp3Id }) => ({
+      spotify_track_id: input.key,
+      mp3_id: mp3Id,
+      is_confirmed: true,
+      match_method: TIER_MATCH_METHOD[1],
+      match_confidence: null,
+      source: 'engine',
+    }));
 
-      rows.push({
-        spotify_track_id: result.spotifyTrack.id,
-        mp3_id: candidate.id,
-        is_confirmed: true,
-        match_method: TIER_MATCH_METHOD[1],
-        match_confidence: null,
-        source: 'engine',
-      });
-    }
-
-    for (let i = 0; i < rows.length; i += DB_BATCH_SIZE) {
-      const batch = rows.slice(i, i + DB_BATCH_SIZE);
-      const { error } = await timedWrite(
-        supabase
-          .from('track_matches')
-          .upsert(batch, { onConflict: 'spotify_track_id,mp3_id' })
-          .then(r => r),
-        'auto-confirm Tier 1 batch'
-      );
-      if (error) {
-        throw new Error(`Failed to auto-confirm Tier 1 matches after ${i} rows: ${error.message}`);
-      }
-    }
+    await upsertInBatches(
+      rows,
+      batch => supabase.from('track_matches').upsert(batch, { onConflict: 'spotify_track_id,mp3_id' }).then(r => r),
+      'auto-confirm Tier 1 matches'
+    );
 
     console.log(`✅ Auto-confirmed ${rows.length} Tier 1 matches`);
     return rows.length;

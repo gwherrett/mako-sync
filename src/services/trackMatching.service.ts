@@ -77,6 +77,12 @@ export interface GenreArtistPair {
   artist: string;
 }
 
+/** A Discogs style and a record artist that appear together on at least one record. */
+export interface StyleArtistPair {
+  style: string | null;
+  artist: string;
+}
+
 export interface VinylFlatTrack {
   recordId: string;
   recordTitle: string;
@@ -275,13 +281,16 @@ export class TrackMatchingService {
    * Local tracks are scoped by artist overlap with the Spotify subset (Decision 2 in
    * docs/plans/manual-match-review.md). The engine only matches same-artist pairs at every
    * tier, so the scoping drops no match.
+   *
+   * Pass `corpus` to reuse the local tracks already loaded (the combined review queue loads them once).
    */
   static async getMatchCandidates(
     userId: string,
-    filters: MatchCandidateFilters = {}
+    filters: MatchCandidateFilters = {},
+    corpus?: LocalTrack[]
   ): Promise<MatchCandidates> {
     const [allLocalTracks, spotifyTracks] = await Promise.all([
-      this.fetchLocalTracks(userId),
+      corpus ? Promise.resolve(corpus) : this.fetchLocalTracks(userId),
       this.fetchSpotifyTracks(userId, filters.superGenre, filters.genre, filters.artist),
     ]);
 
@@ -410,6 +419,40 @@ export class TrackMatchingService {
     const pairs = new Map<string, GenreArtistPair>();
     for (const { genre, artist } of rows) {
       pairs.set(JSON.stringify([genre, artist]), { genre, artist });
+    }
+    return [...pairs.values()];
+  }
+
+  /**
+   * The distinct (style, artist) pairs on a user's records with tracklists, within a
+   * supergenre filter. The vinyl counterpart of `fetchGenreArtistPairs`: one paginated read
+   * feeds both the Style and the Artist filter selects. A record with no styles gives one
+   * pair with `style: null`.
+   */
+  static async fetchStyleArtistPairs(userId: string, superGenreFilter?: string): Promise<StyleArtistPair[]> {
+    type StyleArtistRow = { styles: string[] | null; artist: string };
+    const rows = await fetchAllPages<StyleArtistRow>(
+      (from, to) =>
+        applySuperGenreFilter(
+          supabase
+            .from('physical_media')
+            .select('styles, artist')
+            .eq('user_id', userId)
+            .not('tracklist', 'is', null),
+          superGenreFilter
+        )
+          .order('id')
+          .range(from, to)
+          // physical_media is missing from the generated types, as in fetchVinylTracks.
+          .then(r => r as PageResult<StyleArtistRow>),
+      'fetch vinyl filter options'
+    );
+
+    const pairs = new Map<string, StyleArtistPair>();
+    for (const { styles, artist } of rows) {
+      for (const style of styles?.length ? styles : [null]) {
+        pairs.set(JSON.stringify([style, artist]), { style, artist });
+      }
     }
     return [...pairs.values()];
   }
