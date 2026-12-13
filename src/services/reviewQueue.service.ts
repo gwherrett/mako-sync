@@ -143,7 +143,8 @@ function tag<T extends object, K extends TrackSource>(source: K) {
   return (row: T): Tagged<T, K> => ({ ...row, source });
 }
 
-type QueueRow = QueueReviewItem | QueueAutoConfirmed | QueueConfirmedMissing;
+/** A row of any part of the queue, from either source. */
+export type QueueRow = QueueReviewItem | QueueAutoConfirmed | QueueConfirmedMissing;
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 

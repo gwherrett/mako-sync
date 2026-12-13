@@ -488,6 +488,78 @@ describe('Confirmed Missing across sources', () => {
   });
 });
 
+/**
+ * Songs confirmed missing in both sources (MAK-226). "Rain" is liked and on a record; "Plastic
+ * Dreams" is liked, and its 12″ mix is on a record, which is a different song.
+ */
+describe('Confirmed Missing songs in both sources', () => {
+  const both: MissingTrack[] = [
+    missing('s1', 'Rain', 'Kerri Chandler', 'Computer Games'),
+    vinylMissing(0, 'Rain', 'Kerri Chandler', 'Atmospheric Beats'),
+    vinylMissing(1, 'Atmosphere', 'Kerri Chandler', 'Atmospheric Beats'),
+    missing('s2', 'Plastic Dreams', 'Jaydee', 'Plastic Dreams'),
+    vinylMissing(2, 'Plastic Dreams (Original 12" Mix)', 'Jaydee', 'Plastic Dreams 12"'),
+  ];
+  const groups = groupByArtist(both);
+
+  it('exports the song once, as its Spotify copy, with both sources in the Source column', () => {
+    const rows = buildMissingTracksCsv(groups).split('\n');
+    expect(rows.slice(1)).toEqual([
+      '"Kerri Chandler",2,"Atmosphere","Atmospheric Beats","","House","Vinyl"',
+      '"","","Rain","Computer Games","deep house","House","Spotify, Vinyl"',
+      '"Jaydee",2,"Plastic Dreams","Plastic Dreams","deep house","House","Spotify"',
+      '"","","Plastic Dreams (Original 12"" Mix)","Plastic Dreams 12""","","House","Vinyl"',
+    ]);
+  });
+
+  it('folds the copies when the like and the record write the artist differently', () => {
+    const differentArtists = groupByArtist([
+      missing('s1', 'Rain', 'Kerri Chandler feat. Jerome Sydenham', 'Computer Games', { primary_artist: 'Kerri Chandler' }),
+      vinylMissing(0, 'Rain', 'Kerri Chandler', 'Atmospheric Beats'),
+    ]);
+    const rows = buildMissingTracksCsv(differentArtists).split('\n');
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatch(/"Rain","Computer Games",.*"Spotify, Vinyl"$/);
+  });
+
+  it('sends the song to slskd once, and a different version on its own', () => {
+    expect(slskdTracksForGroups(groups)).toEqual([
+      { id: 'vinyl:rec-Atmospheric Beats:1', title: 'Atmosphere', artist: 'Kerri Chandler', primary_artist: 'Kerri Chandler' },
+      { id: 's1', title: 'Rain', artist: 'Kerri Chandler', primary_artist: 'Kerri Chandler' },
+      { id: 's2', title: 'Plastic Dreams', artist: 'Jaydee', primary_artist: 'Jaydee' },
+      {
+        id: 'vinyl:rec-Plastic Dreams 12":2',
+        title: 'Plastic Dreams (Original 12" Mix)',
+        artist: 'Jaydee',
+        primary_artist: 'Jaydee',
+      },
+    ]);
+  });
+
+  it('still sends the record copy when only it is selected', () => {
+    const vinylOnly = groupByArtist([vinylMissing(0, 'Rain', 'Kerri Chandler', 'Atmospheric Beats')]);
+    expect(slskdTracksForGroups(vinylOnly).map(t => t.id)).toEqual(['vinyl:rec-Atmospheric Beats:0']);
+  });
+
+  it('marks each copy with the other source', () => {
+    vi.mocked(useSlskdConfig).mockReturnValue({ isConfigured: true } as ReturnType<typeof useSlskdConfig>);
+    const markup = renderToStaticMarkup(
+      <ConfirmedMissingSection
+        tracks={both}
+        onUndo={async () => {}}
+        onUnlike={async () => {}}
+        onGenreSaved={() => {}}
+        alsoOn={track =>
+          missingTrackInfo(track as MissingTrack).title === 'Rain' ? (track.source === 'spotify' ? 'vinyl' : 'spotify') : null
+        }
+      />
+    );
+    expect(markup).toMatch(/Rain<\/span>.*?Spotify.*?Also on vinyl/s);
+    expect(markup).toMatch(/Rain<\/span>.*?Vinyl.*?Also on Spotify/s);
+    expect(markup.match(/data-also-on=/g)).toHaveLength(2);
+  });
+});
+
 /** Vinyl tracks through the real push code, against the same stand-in for slskd. */
 describe('pushing vinyl Confirmed Missing tracks to slskd', () => {
   const slskdConfig = { apiEndpoint: 'http://localhost:5030', apiKey: 'key', searchFormat: 'primary' } as SlskdConfig;
@@ -525,5 +597,17 @@ describe('pushing vinyl Confirmed Missing tracks to slskd', () => {
     await SlskdClientService.pushAlbum(slskdConfig, { ...slskdAlbumTrack(record.tracks, 'Amnesia'), album: 'Amnesia' });
 
     expect(posted()).toEqual(['Kerri Chandler - Atmosphere', 'Larry Heard - Can You Feel It', 'Larry Heard - Amnesia']);
+  });
+
+  it('starts one search for a song confirmed missing in both sources (MAK-226)', async () => {
+    const groups = groupByArtist([
+      missing('s1', 'Rain', 'Kerri Chandler', 'Computer Games'),
+      vinylMissing(0, 'Rain', 'Kerri Chandler', 'Atmospheric Beats'),
+    ]);
+
+    const result = await SlskdClientService.pushTracks(slskdConfig, slskdTracksForGroups(groups), undefined, 0);
+
+    expect(result).toMatchObject({ totalTracks: 1, addedCount: 1 });
+    expect(posted()).toEqual(['Kerri Chandler - Rain']);
   });
 });

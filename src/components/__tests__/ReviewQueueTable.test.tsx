@@ -3,8 +3,11 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AutoConfirmedSummary } from '@/components/ReviewMatches/AutoConfirmedSummary';
 import { ReviewQueueTable } from '@/components/ReviewMatches/ReviewQueueTable';
+import { pairAcrossSources } from '@/services/crossSourcePairs';
 import {
-  candidateMatchMethod,
+  alsoOnFrom,
+  alsoOnLabel,
+  applyToCopiesLabel,
   countBySource,
   getRowActions,
   getTierBadge,
@@ -189,12 +192,6 @@ describe('row helpers', () => {
     expect(getRowActions(fuzzyItem)).toEqual(['confirm', 'reject', 'confirmMissing']);
     expect(getRowActions(noMatchItem)).toEqual(['pick', 'confirmMissing']);
   });
-
-  it('maps a row to the match_method of the tier that suggested its candidate', () => {
-    expect(candidateMatchMethod(coreTitleItem)).toBe('tier2_core');
-    expect(candidateMatchMethod(fuzzyItem)).toBe('tier3_fuzzy');
-    expect(candidateMatchMethod(noMatchItem)).toBe('manual');
-  });
 });
 
 describe('localTrackTitle', () => {
@@ -332,6 +329,56 @@ describe('ReviewQueueTable — Spotify and vinyl rows together (MAK-223)', () =>
     );
     expect(html).not.toContain('<img');
     expect(html).toContain('bg-muted');
+  });
+});
+
+/** Songs in both sources (MAK-226): "Bar A Thym" is liked and on the record. */
+describe('Also on vinyl / Also on Spotify', () => {
+  const likedToo: ReviewItem = {
+    source: 'spotify',
+    spotifyTrack: spotify('s5', 'Bar A Thym', 'Kerri Chandler'),
+    candidate: null,
+    tier: null,
+    rejectedMp3Ids: [],
+  };
+  const alsoOn = alsoOnFrom(pairAcrossSources<ReviewItem>([likedToo, vinylItem, coreTitleItem]));
+
+  it('names the other source for each copy, and nothing for a song in one source', () => {
+    expect(alsoOn(likedToo)).toBe('vinyl');
+    expect(alsoOn(vinylItem)).toBe('spotify');
+    expect(alsoOn(coreTitleItem)).toBeNull();
+  });
+
+  it('marks both copies in the queue table, and no other row', () => {
+    const html = renderToStaticMarkup(
+      <ReviewQueueTable
+        items={[likedToo, vinylItem, coreTitleItem]}
+        localTracks={[]}
+        pendingKeys={new Set()}
+        onConfirm={() => {}}
+        onPick={() => {}}
+        onConfirmMissing={() => {}}
+        alsoOn={alsoOn}
+      />
+    );
+    expect(html).toMatch(/Bar A Thym<\/span>.*?Spotify.*?Also on vinyl/s);
+    expect(html).toMatch(/Bar A Thym<\/span>.*?Vinyl.*?Also on Spotify/s);
+    expect(html.match(/data-also-on=/g)).toHaveLength(2);
+  });
+
+  it('marks nothing when no marker function is given', () => {
+    const html = renderToStaticMarkup(
+      <ReviewQueueTable items={[likedToo, vinylItem]} localTracks={[]} pendingKeys={new Set()} onConfirm={() => {}} onPick={() => {}} onConfirmMissing={() => {}} />
+    );
+    expect(html).not.toContain('data-also-on');
+  });
+
+  it('labels the marker and the toast button by the other source', () => {
+    expect(alsoOnLabel('vinyl')).toBe('Also on vinyl');
+    expect(alsoOnLabel('spotify')).toBe('Also on Spotify');
+    expect(applyToCopiesLabel('vinyl', 1)).toBe('Apply to vinyl copy');
+    expect(applyToCopiesLabel('vinyl', 2)).toBe('Apply to 2 vinyl copies');
+    expect(applyToCopiesLabel('spotify', 1)).toBe('Apply to Spotify copy');
   });
 });
 

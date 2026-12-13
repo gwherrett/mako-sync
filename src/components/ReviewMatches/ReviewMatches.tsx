@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Disc3, Filter, ListChecks, Loader2, Music, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -8,11 +8,20 @@ import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/hooks/use-toast';
 import { useQueueFilterOptions, useReviewQueue } from '@/hooks/useReviewQueue';
 import {
+  applyDecisionToCopies,
+  canApplyDecision,
+  otherSource,
+  pairAcrossSources,
+  saveDecision,
+  type QueueDecision,
+  type QueueDecisionWrites,
+} from '@/services/crossSourcePairs';
+import {
   queueFilterOptions,
-  queueTrackRef,
   sourcesFor,
   type QueueDecisionRef,
   type QueueReviewItem,
+  type QueueRow,
   type ReviewQueueFilters,
   type SourceFilter,
 } from '@/services/reviewQueue.service';
@@ -23,7 +32,8 @@ import { ConfirmedMissingSection } from './ConfirmedMissingSection';
 import type { MissingTrack, SpotifyMissingTrack } from './confirmedMissing.utils';
 import { ReviewQueueTable } from './ReviewQueueTable';
 import {
-  candidateMatchMethod,
+  alsoOnFrom,
+  applyToCopiesLabel,
   countBySource,
   queueRowDisplay,
   queueRowKey,
@@ -96,6 +106,27 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
     () => queueFilterOptions(source, genrePairs, stylePairs, { genre, style }),
     [source, genrePairs, stylePairs, genre, style]
   );
+
+  const writes: QueueDecisionWrites = useMemo(
+    () => ({ confirmMatch, rejectCandidate, confirmTrueMissing }),
+    [confirmMatch, rejectCandidate, confirmTrueMissing]
+  );
+
+  // Songs in both sources, over every loaded row whatever its state (MAK-226).
+  const pairs = useMemo(
+    () =>
+      queue
+        ? pairAcrossSources<QueueRow>([...queue.toReview, ...queue.autoConfirmed, ...queue.confirmedMissing])
+        : new Map<string, QueueRow[]>(),
+    [queue]
+  );
+  const alsoOn = useMemo(() => alsoOnFrom(pairs), [pairs]);
+
+  // The latest queue, for a toast button clicked after the queue has changed.
+  const queueRef = useRef(queue);
+  useEffect(() => {
+    queueRef.current = queue;
+  }, [queue]);
 
   const handleSourceChange = (value: SourceFilter) => {
     setSource(value);
@@ -170,25 +201,84 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
     toast({ title: 'Decision undone', description: 'The track is back in the review queue.' });
   };
 
+  const undoAction = (decisions: QueueDecisionRef[]) => (
+    <ToastAction altText="Undo this decision" onClick={() => void handleUndo(decisions)}>
+      Undo
+    </ToastAction>
+  );
+
+  const setPendingAll = (rows: QueueReviewItem[], pending: boolean) => {
+    for (const row of rows) setPending(queueRowKey(row), pending);
+  };
+
   /**
-   * Run a decision's writes, then offer Undo. `save` resolves to the ids of the rows it wrote,
-   * in the order Undo should delete them. They are in the row's own source's table.
+   * The other source's copies of a song (by `queueRowKey`) that are still in the review queue
+   * and can take the decision. Read when asked, since rows can be decided after the toast opened.
    */
-  const decide = async (item: QueueReviewItem, title: string, save: () => Promise<string[]>) => {
+  const copiesStillInQueue = (copyKeys: string[], decision: QueueDecision): QueueReviewItem[] => {
+    const keys = new Set(copyKeys);
+    return (queueRef.current?.toReview ?? []).filter(
+      row => keys.has(queueRowKey(row)) && canApplyDecision(row, decision)
+    );
+  };
+
+  /** The toast's extra click: the same decision on the other copies, and one Undo for all. */
+  const applyToCopies = async (
+    item: QueueReviewItem,
+    title: string,
+    decision: QueueDecision,
+    saved: QueueDecisionRef[],
+    copyKeys: string[]
+  ) => {
+    const copies = copiesStillInQueue(copyKeys, decision);
+    if (copies.length === 0) return; // Each copy was decided on its own since.
+    const { title: trackTitle, artist: trackArtist } = queueRowDisplay(item);
+    setPendingAll(copies, true);
+    try {
+      const decisions = await applyDecisionToCopies(copies, decision, saved, writes);
+      toast({
+        title: `${title} for ${copies.length === 1 ? 'both copies' : `all ${copies.length + 1} copies`}`,
+        description: `"${trackTitle}" by ${trackArtist}`,
+        duration: UNDO_TOAST_MS,
+        action: undoAction(decisions),
+      });
+    } catch {
+      // The hook shows the error. A copy that wasn't saved stays in the queue.
+    } finally {
+      setPendingAll(copies, false);
+    }
+  };
+
+  /**
+   * Save a decision on a row, then offer Undo. When the same song is in the other source and
+   * still needs a decision there, the toast also offers to apply it to that copy (MAK-226).
+   */
+  const decide = async (item: QueueReviewItem, title: string, decision: QueueDecision) => {
     const key = queueRowKey(item);
     const { title: trackTitle, artist: trackArtist } = queueRowDisplay(item);
+    const copyKeys = (pairs.get(key) ?? []).map(queueRowKey);
     setPending(key, true);
     try {
-      const decisions = (await save()).map(trackMatchId => ({ source: item.source, trackMatchId }));
+      const saved = await saveDecision(item, decision, writes);
+      const copies = copiesStillInQueue(copyKeys, decision);
       toast({
         title,
         description: `"${trackTitle}" by ${trackArtist}`,
         duration: UNDO_TOAST_MS,
-        action: (
-          <ToastAction altText="Undo this decision" onClick={() => void handleUndo(decisions)}>
-            Undo
-          </ToastAction>
-        ),
+        action:
+          copies.length > 0 ? (
+            <div className="flex shrink-0 flex-col gap-2">
+              <ToastAction
+                altText="Apply this decision to the same song in the other source"
+                onClick={() => void applyToCopies(item, title, decision, saved, copyKeys)}
+              >
+                {applyToCopiesLabel(otherSource(item.source), copies.length)}
+              </ToastAction>
+              {undoAction(saved)}
+            </div>
+          ) : (
+            undoAction(saved)
+          ),
       });
     } catch {
       // The hook shows the error. The row stays in the queue.
@@ -198,40 +288,17 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
   };
 
   const handleConfirm = (item: QueueReviewItem) => {
-    const { candidate } = item;
-    if (!candidate) return;
-    void decide(item, 'Match confirmed', async () => [
-      await confirmMatch({
-        track: queueTrackRef(item),
-        mp3Id: candidate.id,
-        options: {
-          method: candidateMatchMethod(item),
-          confidence: item.tier === 3 ? item.similarity ?? null : null,
-          source: 'human',
-        },
-      }),
-    ]);
+    if (!item.candidate) return;
+    void decide(item, 'Match confirmed', { kind: 'file', file: item.candidate });
   };
 
+  // On a row with a candidate, the candidate is rejected first (saveDecision).
   const handlePick = (item: QueueReviewItem, localTrack: LocalTrack) => {
-    const track = queueTrackRef(item);
-    void decide(item, 'Match picked', async () => {
-      // The suggested file is rejected first, so the row records which tier got it wrong.
-      const rejectedId = item.candidate
-        ? await rejectCandidate({ track, mp3Id: item.candidate.id, options: { method: candidateMatchMethod(item) } })
-        : null;
-      const confirmedId = await confirmMatch({
-        track,
-        mp3Id: localTrack.id,
-        options: { method: 'manual', source: 'human' },
-      });
-      // Undo deletes the confirm, then the reject.
-      return rejectedId ? [confirmedId, rejectedId] : [confirmedId];
-    });
+    void decide(item, 'Match picked', { kind: 'file', file: localTrack });
   };
 
   const handleConfirmMissing = (item: QueueReviewItem) => {
-    void decide(item, 'Confirmed missing', async () => [await confirmTrueMissing({ track: queueTrackRef(item) })]);
+    void decide(item, 'Confirmed missing', { kind: 'missing' });
   };
 
   const handleUndoMissing = (track: MissingTrack) =>
@@ -377,6 +444,7 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
           onOpenChange={setSummaryOpen}
           limit={summaryLimit}
           onShowMore={() => setSummaryLimit(limit => limit + SUMMARY_PAGE_SIZE)}
+          alsoOn={alsoOn}
         />
       )}
 
@@ -400,6 +468,7 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
               onConfirm={handleConfirm}
               onPick={handlePick}
               onConfirmMissing={handleConfirmMissing}
+              alsoOn={alsoOn}
             />
             {potentialMatches.length > potentialLimit && (
               <div className="flex items-center justify-between text-sm text-muted-foreground">
@@ -481,6 +550,7 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
                   onConfirm={handleConfirm}
                   onPick={handlePick}
                   onConfirmMissing={handleConfirmMissing}
+                  alsoOn={alsoOn}
                 />
                 {toReview.length > queueLimit && (
                   <div className="flex items-center justify-between text-sm text-muted-foreground">
@@ -506,6 +576,7 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
           onUndo={handleUndoMissing}
           onUnlike={handleUnlike}
           onGenreSaved={handleGenreSaved}
+          alsoOn={alsoOn}
         />
       )}
     </div>

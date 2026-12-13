@@ -1,4 +1,5 @@
 import type { SpotifyTrackForGenreEdit } from '@/components/EditSpotifyTrackGenreDialog';
+import { foldCrossSourceCopies, type FoldedTrack } from '@/services/crossSourcePairs';
 import type { QueueConfirmedMissing } from '@/services/reviewQueue.service';
 import type { SuperGenre } from '@/types/genreMapping';
 import type { SlskdTrackToSync } from '@/types/slskd';
@@ -116,24 +117,36 @@ function csvField(value: string): string {
 }
 
 /**
+ * The tracks of `groups` with each Spotify and vinyl copy of a song folded into one (MAK-226),
+ * so a song is exported and pushed once. Folding works across groups, since a like's artist and
+ * a record's artist can be written differently.
+ */
+function foldGroups(groups: ArtistGroup[]): FoldedTrack<MissingTrack>[] {
+  return foldCrossSourceCopies(groups.flatMap(group => group.tracks));
+}
+
+/**
  * The CSV the old Missing Tracks tab exported: one row per track, grouped by artist. The
  * artist's first row carries the artist and track count; the rest leave those cells empty.
- * Source is added last, so the old columns keep their places.
+ * Source is added last, so the old columns keep their places. A song in both sources is one row,
+ * with both sources in the Source column.
  */
 export function buildMissingTracksCsv(groups: ArtistGroup[]): string {
+  const sourcesByKey = new Map(foldGroups(groups).map(({ track, sources }) => [missingTrackInfo(track).key, sources]));
   const rows: string[] = [CSV_COLUMNS.join(',')];
   for (const group of groups) {
-    group.tracks.forEach((track, index) => {
-      const { title, album, genre, superGenre } = missingTrackInfo(track);
+    const kept = group.tracks.filter(track => sourcesByKey.has(missingTrackInfo(track).key));
+    kept.forEach((track, index) => {
+      const { key, title, album, genre, superGenre } = missingTrackInfo(track);
       rows.push(
         [
           index === 0 ? csvField(group.artist) : '""',
-          index === 0 ? group.tracks.length.toString() : '""',
+          index === 0 ? kept.length.toString() : '""',
           csvField(title),
           csvField(album || ''),
           csvField(genre || ''),
           csvField(superGenre || ''),
-          csvField(SOURCE_LABEL[track.source]),
+          csvField(sourcesByKey.get(key)!.map(source => SOURCE_LABEL[source]).join(', ')),
         ].join(',')
       );
     });
@@ -157,15 +170,13 @@ function slskdTrackId(track: MissingTrack): string {
 /**
  * The slskd payload for every track in `groups`. The full artist goes in `primary_artist` too,
  * as it did on the old tab, so the slskd searches stay the same. A vinyl track is searched by
- * its record artist and track title.
+ * its record artist and track title. A song in both sources is sent once, as its Spotify copy.
  */
 export function slskdTracksForGroups(groups: ArtistGroup[]): SlskdTrackToSync[] {
-  return groups.flatMap(group =>
-    group.tracks.map(track => {
-      const { title, artist } = missingTrackInfo(track);
-      return { id: slskdTrackId(track), title, artist, primary_artist: artist };
-    })
-  );
+  return foldGroups(groups).map(({ track }) => {
+    const { title, artist } = missingTrackInfo(track);
+    return { id: slskdTrackId(track), title, artist, primary_artist: artist };
+  });
 }
 
 /**
