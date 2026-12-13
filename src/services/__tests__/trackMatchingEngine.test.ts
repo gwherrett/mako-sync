@@ -16,6 +16,8 @@ import {
   buildLocalIndex,
   matchTrack,
   matchAgainstIndex,
+  mixWords,
+  mixSimilarity,
   findMissingTracksPure,
   FUZZY_MATCH_THRESHOLD,
   type LocalTrack,
@@ -498,6 +500,62 @@ describe('trackMatchingEngine – matchTrack() duplicate keys', () => {
     const reversed = matchTrack(spotify, buildLocalIndex([extended, radioEdit]));
     expect(reversed.tier).toBe(2);
     expect(reversed.matchedLocalTrack?.id).toBe('extended');
+  });
+});
+
+describe('trackMatchingEngine – core-title matches ranked by mix name (MAK-241)', () => {
+  const clubMix = makeLocal({ id: 'club', title: 'Gunman (Gun Groove Club Mix)', artist: '187 Lockdown' });
+  const original = makeLocal({ id: 'original', title: 'Gunman', artist: '187 Lockdown' });
+  // Club mix first, so load order alone would suggest it.
+  const index = buildLocalIndex([clubMix, original]);
+  const match = (title: string) => matchAgainstIndex({ title, artist: '187 Lockdown' }, index);
+
+  it('keeps every file with a core key', () => {
+    expect(index.coreMap.get('gunman_187 lockdown')?.map(local => local.track.id)).toEqual(['club', 'original']);
+  });
+
+  it('suggests the original for an Original Mix, ahead of a club mix loaded first', () => {
+    const result = match('Gunman (Original Mix)');
+    expect(result).toMatchObject({ matched: true, tier: 2 });
+    expect(result.matchedLocalTrack?.id).toBe('original');
+    expect(result.coreTitleMatches?.map(t => t.id)).toEqual(['original', 'club']);
+  });
+
+  it('suggests the mix whose name shares the most words', () => {
+    const result = match("Gunman (Nu-Birth's Gun Groove Dub)");
+    expect(result.matchedLocalTrack?.id).toBe('club');
+    expect(result.coreTitleMatches?.map(t => t.id)).toEqual(['club', 'original']);
+  });
+
+  it('suggests the original when no mix name shares a word', () => {
+    expect(match('Gunman (Natural Born Chillers Remix)').matchedLocalTrack?.id).toBe('original');
+    expect(match('Gunman (Pointed Radio Edit)').matchedLocalTrack?.id).toBe('original');
+  });
+
+  it('lists the core-title files on a Tier 1 result too', () => {
+    const result = match('Gunman');
+    expect(result).toMatchObject({ tier: 1, matchedLocalTrack: original });
+    expect(result.coreTitleMatches?.map(t => t.id)).toEqual(['original', 'club']);
+  });
+
+  it('leaves coreTitleMatches out below Tier 2', () => {
+    const fuzzy = matchAgainstIndex({ title: 'Gunmann', artist: '187 Lockdown' }, index);
+    expect(fuzzy.tier).toBe(3);
+    expect(fuzzy.coreTitleMatches).toBeUndefined();
+  });
+});
+
+describe('trackMatchingEngine – mixWords() and mixSimilarity()', () => {
+  it('takes the mix words, less the generic ones', () => {
+    expect(mixWords('Gunman (Gun Groove Club Mix)', 'gunman')).toEqual(['gun', 'groove', 'club']);
+    expect(mixWords('Gunman (Original Mix)', 'gunman')).toEqual([]);
+    expect(mixWords('Gunman', 'gunman')).toEqual([]);
+  });
+
+  it('scores two originals as alike and an original against a mix as unlike', () => {
+    expect(mixSimilarity([], [])).toBe(1);
+    expect(mixSimilarity([], ['club'])).toBe(0);
+    expect(mixSimilarity(['gun', 'groove', 'dub'], ['gun', 'groove', 'club'])).toBe(0.5);
   });
 });
 

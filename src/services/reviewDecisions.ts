@@ -69,6 +69,8 @@ export interface EngineVerdict {
   matched: boolean;
   tier: 1 | 2 | 3 | null;
   matchedLocalTrack?: LocalTrack;
+  /** Every local file with the track's core title, best mix first: the next suggestions after a reject. */
+  coreTitleMatches?: LocalTrack[];
   similarity?: number;
 }
 
@@ -194,9 +196,27 @@ export type TrackReviewStatus =
     };
 
 /**
+ * The engine's suggestion once rejected files are left out: its own file if that isn't rejected,
+ * else the next file with the same core title (as a Tier 2 suggestion), else none.
+ */
+function openSuggestion(
+  match: EngineVerdict,
+  rejected: Set<string>
+): { candidate: LocalTrack; tier: 1 | 2 | 3 } | null {
+  if (!match.matched) return null;
+  const engineCandidate = match.matchedLocalTrack;
+  if (engineCandidate && match.tier && !rejected.has(engineCandidate.id)) {
+    return { candidate: engineCandidate, tier: match.tier };
+  }
+  const next = match.coreTitleMatches?.find(file => !rejected.has(file.id));
+  return next ? { candidate: next, tier: 2 } : null;
+}
+
+/**
  * The one place the review rules live. A saved decision always wins over the engine: a
- * confirmed row decides the track, and a rejected pair is never suggested again. Only a
- * Tier 1 result counts as matched without a decision.
+ * confirmed row decides the track, and a rejected pair is never suggested again; the next
+ * file with the same core title is suggested instead. Only a Tier 1 result counts as matched
+ * without a decision.
  */
 export function trackReviewStatus(match: EngineVerdict, decisions: ReviewDecision[]): TrackReviewStatus {
   const confirmed = decisions.find(decision => decision.is_confirmed === true);
@@ -210,17 +230,16 @@ export function trackReviewStatus(match: EngineVerdict, decisions: ReviewDecisio
   }
 
   const rejected = rejectedMp3Ids(decisions);
-  const engineCandidate = match.matchedLocalTrack;
-  const candidate = match.matched && engineCandidate && !rejected.has(engineCandidate.id) ? engineCandidate : null;
+  const suggestion = openSuggestion(match, rejected);
 
-  if (candidate && match.tier === 1) {
-    return { status: 'matched', mp3Id: candidate.id, decisionId: null, tier1Track: candidate };
+  if (suggestion?.tier === 1) {
+    return { status: 'matched', mp3Id: suggestion.candidate.id, decisionId: null, tier1Track: suggestion.candidate };
   }
 
-  const tier = candidate && (match.tier === 2 || match.tier === 3) ? match.tier : null;
+  const tier = suggestion?.tier ?? null;
   return {
     status: 'review',
-    candidate: tier ? candidate : null,
+    candidate: suggestion?.candidate ?? null,
     tier,
     ...(tier === 3 && match.similarity !== undefined ? { similarity: match.similarity } : {}),
     rejectedMp3Ids: [...rejected],
@@ -231,7 +250,8 @@ export function trackReviewStatus(match: EngineVerdict, decisions: ReviewDecisio
  * Sort engine results into review groups, by `trackReviewStatus`:
  * - `autoConfirmed`: Tier 1 results, saved or not yet saved.
  * - `toReview`: Tier 2, Tier 3 and no-match results with no confirmed row. A rejected
- *   candidate is dropped, which leaves the track in the queue with no candidate.
+ *   candidate is replaced by the next file with the same core title, or by no candidate when
+ *   none is left.
  * - `confirmedMissing`: tracks confirmed as having no local copy.
  * - `notWanted`: tracks the person doesn't want locally (vinyl only).
  * A track whose confirmed row is a person's pick of another file is in none of the groups.

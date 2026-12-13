@@ -39,6 +39,8 @@ export interface MatchResult {
   tier: 1 | 2 | 3 | null;
   spotifyTrack: SpotifyTrack;
   matchedLocalTrack?: LocalTrack;
+  /** Every local file with the same core title and artist, best mix first. See EngineMatch. */
+  coreTitleMatches?: LocalTrack[];
   /** Similarity percentage for tier 3 matches */
   similarity?: number;
   normalizedSpotifyTitle: string;
@@ -47,19 +49,24 @@ export interface MatchResult {
   normalizedLocalArtist?: string;
 }
 
+/** A local track with the normalized fields the engine matches on. */
+export interface IndexedLocalTrack {
+  track: LocalTrack;
+  title: string;
+  coreTitle: string;
+  artist: string;
+  /** The words of the mix name, from `mixWords`. Empty for an original. */
+  mix: string[];
+}
+
 export interface LocalIndex {
   exactSet: Set<string>;
   coreSet: Set<string>;
   /** Same keys as exactSet, mapped to the local track that produced the key. */
   exactMap: Map<string, LocalTrack>;
-  /** Same keys as coreSet, mapped to the local track that produced the key. */
-  coreMap: Map<string, LocalTrack>;
-  normalized: Array<{
-    track: LocalTrack;
-    title: string;
-    coreTitle: string;
-    artist: string;
-  }>;
+  /** Same keys as coreSet, mapped to every local track with the key, in input order. */
+  coreMap: Map<string, IndexedLocalTrack[]>;
+  normalized: IndexedLocalTrack[];
 }
 
 // ---- Constants ----
@@ -123,6 +130,47 @@ export function normalizeArtist(artist: string | null): string {
   }
 
   return normalized;
+}
+
+/**
+ * Words that say a title is a mix without saying which one. "Original Mix" and "Album Version"
+ * leave no words, so they rank as the original, the same as a title with no mix name.
+ */
+const GENERIC_MIX_WORDS = new Set(['original', 'album', 'mix', 'remix', 'version', 'edit']);
+
+/**
+ * The words of a title's mix name: the normalized title's words that aren't in its core title,
+ * less the generic ones. "Gunman (Gun Groove Club Mix)" gives gun, groove, club.
+ */
+export function mixWords(title: string | null, coreTitle: string): string[] {
+  const coreWords = new Set(coreTitle.split(' '));
+  const words = normalize(title)
+    .split(' ')
+    .filter(word => word && !coreWords.has(word) && !GENERIC_MIX_WORDS.has(word));
+  return [...new Set(words)];
+}
+
+/** How alike two mix names are, from 0 to 1: the share of their words they have in common. */
+export function mixSimilarity(a: string[], b: string[]): number {
+  if (a.length === 0 && b.length === 0) return 1;
+  const bWords = new Set(b);
+  const shared = a.filter(word => bWords.has(word)).length;
+  return shared / (a.length + b.length - shared);
+}
+
+/**
+ * Order local files that share a core title for a track with mix `trackMix`: the most alike mix
+ * name first, then an original before other mixes, then input order.
+ */
+function rankByMix(locals: IndexedLocalTrack[], trackMix: string[]): LocalTrack[] {
+  return locals
+    .map((local, order) => ({ local, order, score: mixSimilarity(trackMix, local.mix) }))
+    .sort((a, b) =>
+      b.score - a.score ||
+      Number(a.local.mix.length > 0) - Number(b.local.mix.length > 0) ||
+      a.order - b.order
+    )
+    .map(({ local }) => local.track);
 }
 
 /** Calculate Levenshtein distance between two strings */
@@ -200,27 +248,31 @@ export function buildLocalIndex(localTracks: LocalTrack[]): LocalIndex {
     })
   );
 
-  const normalized = localTracks.map(track => {
+  const normalized = localTracks.map((track): IndexedLocalTrack => {
     const artist = track.primary_artist || track.artist;
     const title = stripArtistPrefix(track.title, artist, track.artist);
+    const coreTitle = extractCoreTitle(title);
     return {
       track,
       title: normalize(title),
-      coreTitle: extractCoreTitle(title),
+      coreTitle,
       artist: normalizeArtist(artist),
+      mix: mixWords(title, coreTitle),
     };
   });
 
   // The normalized fields build the same keys as exactSet and coreSet. When two local files
-  // share a key, the first one in input order wins, so the same input always yields the same
-  // matchedLocalTrack.
+  // share an exact key, the first one in input order wins, so the same input always yields the
+  // same matchedLocalTrack. A core key keeps every file, for matchAgainstIndex to rank by mix.
   const exactMap = new Map<string, LocalTrack>();
-  const coreMap = new Map<string, LocalTrack>();
+  const coreMap = new Map<string, IndexedLocalTrack[]>();
   for (const local of normalized) {
     const exactKey = `${local.title}_${local.artist}`;
     const coreKey = `${local.coreTitle}_${local.artist}`;
     if (!exactMap.has(exactKey)) exactMap.set(exactKey, local.track);
-    if (!coreMap.has(coreKey)) coreMap.set(coreKey, local.track);
+    const sameCore = coreMap.get(coreKey);
+    if (sameCore) sameCore.push(local);
+    else coreMap.set(coreKey, [local]);
   }
 
   return { exactSet, coreSet, exactMap, coreMap, normalized };
@@ -239,6 +291,12 @@ export interface EngineMatch {
   /** Which tier matched (1=exact, 2=core title, 3=fuzzy), null if no match */
   tier: 1 | 2 | 3 | null;
   matchedLocalTrack?: LocalTrack;
+  /**
+   * Every local file with the track's core title and artist, the most alike mix name first.
+   * Set on Tier 1 results and on Tier 2 core-title results, where `matchedLocalTrack` is the
+   * first of them. Review suggests the next one when the person rejects a file.
+   */
+  coreTitleMatches?: LocalTrack[];
   /** Similarity percentage for tier 3 matches */
   similarity?: number;
   normalizedTitle: string;
@@ -258,16 +316,18 @@ export function matchAgainstIndex(track: MatchableTrack, localIndex: LocalIndex)
 
   const base = { normalizedTitle: title, normalizedArtist: artist };
 
+  const sameCore = localIndex.coreMap.get(`${coreTitle}_${artist}`);
+  const coreTitleMatches = sameCore ? rankByMix(sameCore, mixWords(track.title, coreTitle)) : undefined;
+
   // Tier 1: Exact match on full title + artist
   const exactMatch = localIndex.exactMap.get(`${title}_${artist}`);
   if (exactMatch) {
-    return { ...base, matched: true, tier: 1, matchedLocalTrack: exactMatch };
+    return { ...base, matched: true, tier: 1, matchedLocalTrack: exactMatch, ...(coreTitleMatches ? { coreTitleMatches } : {}) };
   }
 
-  // Tier 2: Core title match (without mix/version) + artist
-  const coreMatch = localIndex.coreMap.get(`${coreTitle}_${artist}`);
-  if (coreMatch) {
-    return { ...base, matched: true, tier: 2, matchedLocalTrack: coreMatch };
+  // Tier 2: Core title match (without mix/version) + artist. The closest mix name wins.
+  if (coreTitleMatches) {
+    return { ...base, matched: true, tier: 2, matchedLocalTrack: coreTitleMatches[0], coreTitleMatches };
   }
 
   // Tier 2b: Cross-compare — full title vs local core title (or vice versa).
