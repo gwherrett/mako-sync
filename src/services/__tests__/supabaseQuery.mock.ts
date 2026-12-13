@@ -5,8 +5,8 @@ import { supabase } from '@/integrations/supabase/client';
  * A stand-in for the supabase query builder, shared by the review service tests. Every
  * `from()` call is recorded with the chain of methods called on it. Filters are recorded, not
  * applied: each test passes the rows the database would return. Reads are served one
- * `range()` page at a time, like PostgREST. Writes resolve to no error, and a write ending in
- * `.single()` returns a new row id.
+ * `range()` page at a time, like PostgREST. Writes resolve to no error, a write ending in
+ * `.single()` returns a new row id, and a multi-row `insert().select()` returns one per row.
  */
 
 export const WRITE_METHODS = ['upsert', 'insert', 'update', 'delete'] as const;
@@ -38,7 +38,13 @@ export function mockSupabase(
         if (error) return { data: null, error, count: null };
         if (write === 'delete') return { data: null, error: null, count: deleteCount };
         const single = call.ops.some(op => op.method === 'single');
-        return { data: single ? { id: `tm-new-${++nextId}` } : null, error: null };
+        if (single) return { data: { id: `tm-new-${++nextId}` }, error: null };
+        // A multi-row insert with select() returns a new id per row, in the order given.
+        const inserted = call.ops.find(op => op.method === 'insert')?.args[0];
+        if (Array.isArray(inserted) && call.ops.some(op => op.method === 'select')) {
+          return { data: inserted.map(() => ({ id: `tm-new-${++nextId}` })), error: null };
+        }
+        return { data: null, error: null };
       }
       const rows = rowsByTable[table] ?? [];
       const range = call.ops.find(op => op.method === 'range');

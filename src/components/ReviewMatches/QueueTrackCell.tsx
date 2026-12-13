@@ -1,12 +1,7 @@
 import React from 'react';
 import { Disc3, Music } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import type {
-  QueueAutoConfirmed,
-  QueueConfirmedMissing,
-  QueueReviewItem,
-  TrackSource,
-} from '@/services/reviewQueue.service';
+import type { QueueRow, TrackSource } from '@/services/reviewQueue.service';
 import { alsoOnLabel, queueRowDisplay, SOURCE_LABEL } from './reviewQueue.utils';
 
 /** A Spotify or Vinyl badge, so rows from both sources can be told apart in one list. */
@@ -42,7 +37,7 @@ export function QueueTrackCell({
   row,
   alsoOn = null,
 }: {
-  row: QueueReviewItem | QueueAutoConfirmed | QueueConfirmedMissing;
+  row: QueueRow;
   alsoOn?: TrackSource | null;
 }) {
   const { title, artist, detail, coverImageUrl } = queueRowDisplay(row);

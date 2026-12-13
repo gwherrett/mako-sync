@@ -14,6 +14,7 @@ import {
   VinylMatchService,
   type VinylAutoConfirmedMatch,
   type VinylConfirmedMissingTrack,
+  type VinylNotWantedTrack,
   type VinylReviewItem,
   type VinylTrackRef,
 } from './vinylMatch.service';
@@ -51,11 +52,15 @@ export type QueueReviewItem = Tagged<ReviewItem, 'spotify'> | Tagged<VinylReview
 export type QueueConfirmedMissing =
   | Tagged<ConfirmedMissingTrack, 'spotify'>
   | Tagged<VinylConfirmedMissingTrack, 'vinyl'>;
+/** Only vinyl tracks can be not wanted (MAK-239): a liked song is one you want. */
+export type QueueNotWanted = Tagged<VinylNotWantedTrack, 'vinyl'>;
 
 export interface ReviewQueue {
   autoConfirmed: QueueAutoConfirmed[];
   toReview: QueueReviewItem[];
   confirmedMissing: QueueConfirmedMissing[];
+  /** Vinyl tracks the person doesn't want locally. Never missing, exported or pushed. */
+  notWanted: QueueNotWanted[];
   /** Every local track the user has, for search-and-pick. */
   localTracks: LocalTrack[];
 }
@@ -80,7 +85,7 @@ export function sourcesFor(source: SourceFilter = 'all'): TrackSource[] {
 }
 
 /** The write reference for a queue row. */
-export function queueTrackRef(row: QueueReviewItem | QueueAutoConfirmed | QueueConfirmedMissing): QueueTrackRef {
+export function queueTrackRef(row: QueueRow): QueueTrackRef {
   return row.source === 'spotify'
     ? { source: 'spotify', spotifyLikedId: row.spotifyTrack.id }
     : { source: 'vinyl', vinylTrack: row.vinylTrack };
@@ -144,7 +149,7 @@ function tag<T extends object, K extends TrackSource>(source: K) {
 }
 
 /** A row of any part of the queue, from either source. */
-export type QueueRow = QueueReviewItem | QueueAutoConfirmed | QueueConfirmedMissing;
+export type QueueRow = QueueReviewItem | QueueAutoConfirmed | QueueConfirmedMissing | QueueNotWanted;
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
@@ -199,6 +204,7 @@ export class ReviewQueueService {
         spotify?.confirmedMissing.map(tag<ConfirmedMissingTrack, 'spotify'>('spotify')) ?? [],
         vinyl?.confirmedMissing.map(tag<VinylConfirmedMissingTrack, 'vinyl'>('vinyl')) ?? []
       ),
+      notWanted: vinyl?.notWanted.map(tag<VinylNotWantedTrack, 'vinyl'>('vinyl')) ?? [],
       localTracks,
     };
   }
@@ -234,6 +240,11 @@ export class ReviewQueueService {
     return track.source === 'spotify'
       ? ManualMatchService.confirmTrueMissing(track.spotifyLikedId, options)
       : VinylMatchService.confirmTrueMissing(track.vinylTrack, options);
+  }
+
+  /** Mark vinyl tracks as not wanted locally. Returns the new rows' ids, in the order given. */
+  static markNotWanted(tracks: VinylTrackRef[]): Promise<string[]> {
+    return VinylMatchService.markNotWanted(tracks);
   }
 
   static undoDecision({ source, trackMatchId }: QueueDecisionRef): Promise<void> {

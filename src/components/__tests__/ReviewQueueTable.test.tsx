@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AutoConfirmedSummary } from '@/components/ReviewMatches/AutoConfirmedSummary';
+import { NotWantedSummary } from '@/components/ReviewMatches/NotWantedSummary';
 import { ReviewQueueTable } from '@/components/ReviewMatches/ReviewQueueTable';
 import { pairAcrossSources } from '@/services/crossSourcePairs';
 import {
@@ -15,11 +16,13 @@ import {
   parseSourceFilter,
   queueRowDisplay,
   queueRowKey,
+  recordTracksToReview,
   searchLocalTracks,
   sourceBreakdown,
   splitByCandidate,
+  toReviewCountByRecord,
 } from '@/components/ReviewMatches/reviewQueue.utils';
-import type { QueueAutoConfirmed, QueueReviewItem } from '@/services/reviewQueue.service';
+import type { QueueAutoConfirmed, QueueNotWanted, QueueReviewItem } from '@/services/reviewQueue.service';
 import type { VinylFlatTrack } from '@/services/trackMatching.service';
 import type { LocalTrack, SpotifyTrack } from '@/services/trackMatchingEngine';
 
@@ -472,5 +475,112 @@ describe('source helpers', () => {
     expect(sourceBreakdown({ spotify: 40, vinyl: 17 }, ['spotify', 'vinyl'])).toBe('40 Spotify · 17 Vinyl');
     expect(sourceBreakdown({ spotify: 0, vinyl: 3 }, ['spotify', 'vinyl'])).toBe('0 Spotify · 3 Vinyl');
     expect(sourceBreakdown({ spotify: 40, vinyl: 0 }, ['spotify'])).toBeNull();
+  });
+});
+
+/**
+ * Not wanted (MAK-239) and Choose mixes (MAK-240). 187 Lockdown's "Gunman" 12-inch: four mixes
+ * of one song, where the person wants one.
+ */
+describe('Not wanted and Choose mixes on vinyl rows', () => {
+  function gunman(trackIndex: number, title: string, recordId = 'gunman'): VinylFlatTrack {
+    return {
+      recordId, recordTitle: 'Gunman', recordArtist: '187 Lockdown', coverImageUrl: null,
+      super_genre: 'House', position: ['A1', 'A2', 'B1', 'B2'][trackIndex], title, trackIndex,
+    };
+  }
+  const clubMix = local('gg', 'Gunman (Gun Groove Club Mix)', '187 Lockdown');
+  const mix = (trackIndex: number, title: string): ReviewItem => ({
+    source: 'vinyl', vinylTrack: gunman(trackIndex, title), candidate: clubMix, tier: 2, rejectedMp3Ids: [],
+  });
+  // Out of tracklist order, with a Spotify row and another record's track mixed in, as a merged queue is.
+  const b1 = mix(2, 'Gunman (Natural Born Chillers Remix)');
+  const a1 = mix(0, 'Gunman (Original Mix)');
+  const b2 = mix(3, 'Gunman (Pointed Radio Edit)');
+  const a2 = mix(1, "Gunman (Nu-Birth's Gun Groove Dub)");
+  const otherRecord: ReviewItem = { ...vinylItem, vinylTrack: vinyl(2, 'Bar A Thym') };
+  const queue = [b1, coreTitleItem, a1, otherRecord, b2, a2];
+
+  it('lists a record\'s tracks still to review in tracklist order, and nothing else', () => {
+    expect(recordTracksToReview(queue, 'gunman').map(row => row.vinylTrack.position)).toEqual(['A1', 'A2', 'B1', 'B2']);
+    expect(recordTracksToReview(queue, 'rec-1')).toEqual([otherRecord]);
+    expect(recordTracksToReview(queue, 'nope')).toEqual([]);
+  });
+
+  it('counts the tracks to review per record, leaving Spotify rows out', () => {
+    expect(Object.fromEntries(toReviewCountByRecord(queue))).toEqual({ gunman: 4, 'rec-1': 1 });
+  });
+
+  function renderWith(items: ReviewItem[], pendingKeys: string[] = []) {
+    const noop = () => {};
+    return renderToStaticMarkup(
+      <ReviewQueueTable
+        items={items}
+        localTracks={[]}
+        pendingKeys={new Set(pendingKeys)}
+        onConfirm={noop}
+        onPick={noop}
+        onConfirmMissing={noop}
+        onNotWanted={noop}
+        onChooseMixes={noop}
+        toReviewByRecord={toReviewCountByRecord(queue)}
+      />
+    );
+  }
+
+  function rowsOf(html: string): string[] {
+    return [...html.matchAll(/<tr[^>]*data-source="[^"]+"[^>]*>.*?<\/tr>/gs)].map(([row]) => row);
+  }
+
+  it('offers Not wanted on vinyl rows only, after Confirm Missing', () => {
+    const [vinylRow, spotifyRow] = rowsOf(renderWith([a1, coreTitleItem]));
+    expect(buttonLabels(vinylRow).slice(-2)).toEqual(['Confirm Missing', 'Not wanted']);
+    expect(buttonLabels(spotifyRow)).toEqual(['Confirm', 'Reject', 'Confirm Missing']);
+  });
+
+  it('offers Choose mixes on a record with two or more tracks to review, and not on one with one', () => {
+    const [gunmanRow, otherRow] = rowsOf(renderWith([a1, otherRecord]));
+    expect(buttonLabels(gunmanRow)[0]).toBe('Choose mixes (4 to review on this record)');
+    expect(buttonLabels(otherRow)).not.toContainEqual(expect.stringContaining('Choose mixes'));
+  });
+
+  it('shows neither button when the page does not pass the handlers', () => {
+    const html = renderToStaticMarkup(
+      <ReviewQueueTable items={[a1]} localTracks={[]} pendingKeys={new Set()} onConfirm={() => {}} onPick={() => {}} onConfirmMissing={() => {}} />
+    );
+    expect(html).not.toContain('Not wanted');
+    expect(html).not.toContain('Choose mixes');
+  });
+
+  it('disables Not wanted and Choose mixes while the row is saving', () => {
+    const [row] = rowsOf(renderWith([a1], ['vinyl:gunman:0']));
+    expect(row.match(/<button[^>]*\sdisabled=""/g)).toHaveLength(5);
+  });
+
+  describe('NotWantedSummary', () => {
+    const tracks: QueueNotWanted[] = [
+      { source: 'vinyl', vinylTrack: gunman(1, "Gunman (Nu-Birth's Gun Groove Dub)"), trackMatchId: 'nw1', reviewedAt: null },
+      { source: 'vinyl', vinylTrack: gunman(2, 'Gunman (Natural Born Chillers Remix)'), trackMatchId: 'nw2', reviewedAt: null },
+    ];
+    const render = (open: boolean, list = tracks) =>
+      renderToStaticMarkup(
+        <NotWantedSummary tracks={list} open={open} onOpenChange={() => {}} limit={100} onShowMore={() => {}} onUndo={() => {}} />
+      );
+
+    it('shows a count line, closed', () => {
+      const html = render(false);
+      expect(html).toContain('2 vinyl tracks not wanted');
+      expect(html).not.toContain('Natural Born Chillers');
+    });
+
+    it('lists each track with Undo when open', () => {
+      const html = render(true);
+      expect(html).toContain('Natural Born Chillers');
+      expect(html.match(/>Undo</g)).toHaveLength(2);
+    });
+
+    it('renders nothing when no track is not wanted', () => {
+      expect(render(true, [])).toBe('');
+    });
   });
 });

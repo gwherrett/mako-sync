@@ -37,7 +37,7 @@ function decision(
     id, physical_media_id: recordId, track_index: trackIndex, track_position: 'A1', track_title: 'Title',
     mp3_id: mp3Id, is_confirmed: isConfirmed, match_method: 'manual', match_confidence: null,
     matched_at: '2026-12-01T00:00:00.000Z', source: 'human', reviewed_at: '2026-12-01T00:00:00.000Z',
-    failure_category: null, notes: null,
+    failure_category: null, notes: null, not_wanted: false,
     ...extra,
   };
 }
@@ -73,6 +73,7 @@ function summarise(review: Awaited<ReturnType<typeof VinylMatchService.getCandid
     autoConfirmed: review.autoConfirmed.map(m => `${key(m)}→${m.localTrack.id}`),
     toReview: review.toReview.map(r => `${key(r)}→${r.candidate?.id ?? 'none'} (tier ${r.tier})`),
     confirmedMissing: review.confirmedMissing.map(key),
+    notWanted: review.notWanted.map(key),
   };
 }
 
@@ -102,6 +103,7 @@ describe('VinylMatchService', () => {
         autoConfirmed: ['r1:1→l1'],
         toReview: ['r1:2→l2 (tier 2)', 'r1:3→none (tier null)', 'r2:0→l3 (tier 3)'],
         confirmedMissing: [],
+        notWanted: [],
       });
       expect(review.autoConfirmed[0].trackMatchId).toBeNull();
       expect(review.toReview[2].similarity).toBeGreaterThanOrEqual(85);
@@ -125,6 +127,7 @@ describe('VinylMatchService', () => {
         autoConfirmed: ['r1:1→l1'],
         toReview: ['r2:0→l3 (tier 3)'],
         confirmedMissing: [],
+        notWanted: [],
       });
       expect(review.autoConfirmed[0].trackMatchId).toBe('vm3');
     });
@@ -144,6 +147,7 @@ describe('VinylMatchService', () => {
         autoConfirmed: [],
         toReview: ['r1:1→none (tier null)', 'r1:2→none (tier null)', 'r1:3→none (tier null)', 'r2:0→l3 (tier 3)'],
         confirmedMissing: [],
+        notWanted: [],
       });
       expect(review.toReview[0].rejectedMp3Ids).toEqual(['l1']);
       expect(review.toReview[1].rejectedMp3Ids).toEqual(['l2']);
@@ -199,7 +203,7 @@ describe('VinylMatchService', () => {
 
       const review = await VinylMatchService.getCandidatesForReview('user-1');
 
-      expect(review).toEqual({ autoConfirmed: [], toReview: [], confirmedMissing: [], localTracks: [] });
+      expect(review).toEqual({ autoConfirmed: [], toReview: [], confirmedMissing: [], notWanted: [], localTracks: [] });
       expect(calls.filter(call => call.table === TABLE)).toEqual([]);
     });
 
@@ -476,6 +480,105 @@ describe('VinylMatchService', () => {
 
       await expect(VinylMatchService.confirmTrueMissing(TRACK))
         .rejects.toThrow('Failed to confirm missing: duplicate key value');
+      expect(queriesWith(calls, 'update')).toEqual([]);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Not wanted (MAK-239)
+  // ---------------------------------------------------------------------------
+
+  describe('not wanted', () => {
+    it('puts a not-wanted track in notWanted, not in toReview or confirmedMissing', async () => {
+      mockSupabase({
+        ...LIBRARY,
+        [TABLE]: [
+          decision('vm1', 'r1', 2, null, true, { not_wanted: true }),
+          decision('vm2', 'r1', 3, null, true),
+        ],
+      });
+
+      const review = await VinylMatchService.getCandidatesForReview('user-1');
+
+      expect(summarise(review)).toEqual({
+        autoConfirmed: ['r1:1→l1'],
+        toReview: ['r2:0→l3 (tier 3)'],
+        confirmedMissing: ['r1:3'],
+        notWanted: ['r1:2'],
+      });
+      expect(review.notWanted[0]).toMatchObject({ trackMatchId: 'vm1', reviewedAt: '2026-12-01T00:00:00.000Z' });
+    });
+
+    it('shows a not-wanted track as notWanted on its record', async () => {
+      mockSupabase({ [TABLE]: [decision('vm1', 'r1', 2, null, true, { not_wanted: true })] });
+
+      const reviews = await VinylMatchService.getRecordReview(
+        LIBRARY.physical_media[0] as never,
+        LIBRARY.local_mp3s
+      );
+
+      expect(reviews.map(r => r.review.status)).toEqual(['matched', 'notWanted', 'review']);
+    });
+
+    it('inserts one not-wanted row per track, then rejects their unreviewed rows per record', async () => {
+      const calls = mockSupabase({});
+      const a2: VinylTrackRef = TRACK;
+      const b1: VinylTrackRef = { recordId: 'r1', trackIndex: 3, position: 'B1', title: 'Missing Track' };
+      const other: VinylTrackRef = { recordId: 'r2', trackIndex: 0, position: 'A1', title: 'Anothr Song' };
+
+      const ids = await VinylMatchService.markNotWanted([a2, b1, other]);
+
+      expect(ids).toEqual(['tm-new-1', 'tm-new-2', 'tm-new-3']);
+      const [insert] = queriesWith(calls, 'insert');
+      const row = (track: VinylTrackRef) => ({
+        physical_media_id: track.recordId,
+        track_index: track.trackIndex,
+        track_position: track.position,
+        track_title: track.title,
+        mp3_id: null,
+        is_confirmed: true,
+        not_wanted: true,
+        match_method: 'manual',
+        source: 'human',
+        reviewed_at: NOW,
+      });
+      expect(argsOf(insert, 'insert')).toEqual([[[row(a2), row(b1), row(other)]]]);
+
+      const updates = queriesWith(calls, 'update');
+      expect(updates.map(update => argsOf(update, 'update'))).toEqual([
+        [[{ is_confirmed: false, reviewed_at: NOW }]],
+        [[{ is_confirmed: false, reviewed_at: NOW }]],
+      ]);
+      expect(updates.map(update => [argsOf(update, 'eq'), argsOf(update, 'in'), argsOf(update, 'is')])).toEqual([
+        [[['physical_media_id', 'r1']], [['track_index', [2, 3]]], [['is_confirmed', null]]],
+        [[['physical_media_id', 'r2']], [['track_index', [0]]], [['is_confirmed', null]]],
+      ]);
+    });
+
+    it('inserts in batches of DB_BATCH_SIZE', async () => {
+      const calls = mockSupabase({});
+      const tracks = Array.from({ length: DB_BATCH_SIZE + 1 }, (_, i): VinylTrackRef => ({
+        recordId: 'r1', trackIndex: i, position: `A${i}`, title: `Track ${i}`,
+      }));
+
+      const ids = await VinylMatchService.markNotWanted(tracks);
+
+      expect(ids).toHaveLength(DB_BATCH_SIZE + 1);
+      expect(queriesWith(calls, 'insert').map(insert => (argsOf(insert, 'insert')[0][0] as unknown[]).length))
+        .toEqual([DB_BATCH_SIZE, 1]);
+    });
+
+    it('writes nothing for no tracks', async () => {
+      const calls = mockSupabase({});
+      expect(await VinylMatchService.markNotWanted([])).toEqual([]);
+      expect(calls).toEqual([]);
+    });
+
+    it('throws when the insert fails, without touching other rows', async () => {
+      const calls = mockSupabase({}, { writeErrors: { insert: { message: 'duplicate key value' } } });
+
+      await expect(VinylMatchService.markNotWanted([TRACK]))
+        .rejects.toThrow('Failed to mark not wanted after 0 tracks: duplicate key value');
       expect(queriesWith(calls, 'update')).toEqual([]);
     });
   });

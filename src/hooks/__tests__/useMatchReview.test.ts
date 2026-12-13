@@ -51,7 +51,7 @@ function reviewItem(id: string): ReviewItem {
 }
 
 function queueOf(...ids: string[]): ReviewCandidates {
-  return { autoConfirmed: [], toReview: ids.map(reviewItem), confirmedMissing: [], localTracks: [] };
+  return { autoConfirmed: [], toReview: ids.map(reviewItem), confirmedMissing: [], notWanted: [], localTracks: [] };
 }
 
 function confirmedMissing(id: string): ConfirmedMissingTrack {

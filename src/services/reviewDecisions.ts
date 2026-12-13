@@ -10,6 +10,9 @@ import type { LocalTrack } from './trackMatchingEngine';
  *   is_confirmed true  = confirmed match, or confirmed missing when mp3_id IS NULL
  *   is_confirmed false = rejected candidate
  *   is_confirmed null  = engine suggestion, not yet reviewed
+ *
+ * Vinyl rows add `not_wanted` (MAK-239): a confirmed row with no file and `not_wanted` true is a
+ * track the person doesn't want locally. Spotify rows don't have the column.
  */
 
 /** Rows per upsert. Bigger batches time out on large libraries (CLAUDE.md, Batch Processing). */
@@ -57,6 +60,8 @@ export interface ReviewDecision {
   reviewed_at: string | null;
   failure_category: string | null;
   notes: string | null;
+  /** Vinyl only. True on a confirmed row with no file: the person doesn't want the track. */
+  not_wanted?: boolean | null;
 }
 
 /** The parts of the engine's verdict that grouping reads. */
@@ -105,10 +110,19 @@ export type ConfirmedMissingOf<S extends object> = S & {
   reviewedAt: string | null;
 };
 
+/** A track the person doesn't want locally (vinyl only, MAK-239). */
+export type NotWantedOf<S extends object> = S & {
+  /** The not-wanted row in the source's decision table. */
+  trackMatchId: string;
+  reviewedAt: string | null;
+};
+
 export interface ReviewGroups<S extends object> {
   autoConfirmed: AutoConfirmedOf<S>[];
   toReview: ReviewItemOf<S>[];
   confirmedMissing: ConfirmedMissingOf<S>[];
+  /** Always empty for Spotify, whose decisions can't be not wanted. */
+  notWanted: NotWantedOf<S>[];
 }
 
 export function nowIso(): string {
@@ -165,6 +179,11 @@ export type TrackReviewStatus =
       decision: ReviewDecision;
     }
   | {
+      /** Not wanted locally (vinyl only). Never missing, exported or pushed. */
+      status: 'notWanted';
+      decision: ReviewDecision;
+    }
+  | {
       /** Still needs a decision. */
       status: 'review';
       /** The engine's suggestion. Null when the engine found none or the person rejected it. */
@@ -182,7 +201,9 @@ export type TrackReviewStatus =
 export function trackReviewStatus(match: EngineVerdict, decisions: ReviewDecision[]): TrackReviewStatus {
   const confirmed = decisions.find(decision => decision.is_confirmed === true);
   if (confirmed) {
-    if (confirmed.mp3_id === null) return { status: 'confirmedMissing', decision: confirmed };
+    if (confirmed.mp3_id === null) {
+      return { status: confirmed.not_wanted ? 'notWanted' : 'confirmedMissing', decision: confirmed };
+    }
     const tier1Track =
       match.tier === 1 && match.matchedLocalTrack?.id === confirmed.mp3_id ? match.matchedLocalTrack : undefined;
     return { status: 'matched', mp3Id: confirmed.mp3_id, decisionId: confirmed.id, ...(tier1Track ? { tier1Track } : {}) };
@@ -212,13 +233,14 @@ export function trackReviewStatus(match: EngineVerdict, decisions: ReviewDecisio
  * - `toReview`: Tier 2, Tier 3 and no-match results with no confirmed row. A rejected
  *   candidate is dropped, which leaves the track in the queue with no candidate.
  * - `confirmedMissing`: tracks confirmed as having no local copy.
+ * - `notWanted`: tracks the person doesn't want locally (vinyl only).
  * A track whose confirmed row is a person's pick of another file is in none of the groups.
  */
 export function groupForReview<S extends object>(
   inputs: GroupInput<S>[],
   decisionsByKey: Map<string, ReviewDecision[]>
 ): ReviewGroups<S> {
-  const groups: ReviewGroups<S> = { autoConfirmed: [], toReview: [], confirmedMissing: [] };
+  const groups: ReviewGroups<S> = { autoConfirmed: [], toReview: [], confirmedMissing: [], notWanted: [] };
 
   for (const { subject, key, match } of inputs) {
     const review = trackReviewStatus(match, decisionsByKey.get(key) ?? []);
@@ -231,6 +253,8 @@ export function groupForReview<S extends object>(
         notes: review.decision.notes,
         reviewedAt: review.decision.reviewed_at,
       });
+    } else if (review.status === 'notWanted') {
+      groups.notWanted.push({ ...subject, trackMatchId: review.decision.id, reviewedAt: review.decision.reviewed_at });
     } else if (review.status === 'matched') {
       if (review.tier1Track) {
         groups.autoConfirmed.push({ ...subject, localTrack: review.tier1Track, trackMatchId: review.decisionId });

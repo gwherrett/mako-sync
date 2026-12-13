@@ -28,8 +28,10 @@ import {
 import type { LocalTrack } from '@/services/trackMatchingEngine';
 import { DANCE_ALL_VALUE, SUPERDJ_LABEL, type SuperGenre } from '@/types/genreMapping';
 import { AutoConfirmedSummary } from './AutoConfirmedSummary';
+import { ChooseMixesDialog } from './ChooseMixesDialog';
 import { ConfirmedMissingSection } from './ConfirmedMissingSection';
 import type { MissingTrack, SpotifyMissingTrack } from './confirmedMissing.utils';
+import { NotWantedSummary } from './NotWantedSummary';
 import { ReviewQueueTable } from './ReviewQueueTable';
 import {
   alsoOnFrom,
@@ -37,9 +39,12 @@ import {
   countBySource,
   queueRowDisplay,
   queueRowKey,
+  recordTracksToReview,
   sourceBreakdown,
   SOURCE_FILTER_OPTIONS,
   splitByCandidate,
+  toReviewCountByRecord,
+  type VinylQueueReviewItem,
 } from './reviewQueue.utils';
 
 /** Rows drawn at once. The next rows move up as decisions are made. */
@@ -86,6 +91,10 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
   const [potentialLimit, setPotentialLimit] = useState(QUEUE_PAGE_SIZE);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [summaryLimit, setSummaryLimit] = useState(SUMMARY_PAGE_SIZE);
+  const [notWantedOpen, setNotWantedOpen] = useState(false);
+  const [notWantedLimit, setNotWantedLimit] = useState(SUMMARY_PAGE_SIZE);
+  // The record Choose mixes is open on, or null.
+  const [chooseMixesRecordId, setChooseMixesRecordId] = useState<string | null>(null);
 
   const { genrePairs, stylePairs, isLoading: isLoadingFilters } = useQueueFilterOptions(source, superGenre);
   const {
@@ -97,6 +106,7 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
     confirmMatch,
     rejectCandidate,
     confirmTrueMissing,
+    markNotWanted,
     undoDecision,
     unlikeTrack,
     updateSpotifyTrack,
@@ -178,6 +188,7 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
     setQueueLimit(QUEUE_PAGE_SIZE);
     setPotentialLimit(QUEUE_PAGE_SIZE);
     setSummaryLimit(SUMMARY_PAGE_SIZE);
+    setNotWantedLimit(SUMMARY_PAGE_SIZE);
     setLoadCount(count => count + 1);
     setLoadedFilters(filters);
     onSourceChange?.(source);
@@ -301,6 +312,35 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
     void decide(item, 'Confirmed missing', { kind: 'missing' });
   };
 
+  /**
+   * Mark vinyl rows not wanted (MAK-239), then offer one Undo for all of them. Not wanted is
+   * vinyl only, so there is no Spotify copy to apply it to.
+   */
+  const handleMarkNotWanted = async (rows: VinylQueueReviewItem[]) => {
+    if (rows.length === 0) return;
+    setPendingAll(rows, true);
+    try {
+      const ids = await markNotWanted({ rows });
+      const first = rows[0].vinylTrack;
+      toast({
+        title: rows.length === 1 ? 'Not wanted' : `${rows.length} tracks not wanted`,
+        description:
+          rows.length === 1 ? `"${first.title}" by ${first.recordArtist}` : `${first.recordTitle} by ${first.recordArtist}`,
+        duration: UNDO_TOAST_MS,
+        action: undoAction(ids.map(trackMatchId => ({ source: 'vinyl', trackMatchId }))),
+      });
+    } catch {
+      // The hook shows the error. The rows stay in the queue.
+    } finally {
+      setPendingAll(rows, false);
+    }
+  };
+
+  const handleChooseMixesConfirm = (rows: VinylQueueReviewItem[]) => {
+    setChooseMixesRecordId(null);
+    void handleMarkNotWanted(rows);
+  };
+
   const handleUndoMissing = (track: MissingTrack) =>
     handleUndo([{ source: track.source, trackMatchId: track.trackMatchId }]);
 
@@ -324,6 +364,17 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
     [queue?.toReview]
   );
   const autoConfirmed = queue?.autoConfirmed ?? [];
+  const notWanted = queue?.notWanted ?? [];
+  const toReviewByRecord = useMemo(() => toReviewCountByRecord(queue?.toReview ?? []), [queue?.toReview]);
+  const chooseMixesTracks = useMemo(
+    () => (chooseMixesRecordId && queue ? recordTracksToReview(queue.toReview, chooseMixesRecordId) : []),
+    [chooseMixesRecordId, queue]
+  );
+  const vinylRowActions = {
+    onNotWanted: (item: VinylQueueReviewItem) => void handleMarkNotWanted([item]),
+    onChooseMixes: (item: VinylQueueReviewItem) => setChooseMixesRecordId(item.vinylTrack.recordId),
+    toReviewByRecord,
+  };
   const breakdownOf = (rows: { source: 'spotify' | 'vinyl' }[]) => sourceBreakdown(countBySource(rows), loadedSources);
   const showQueueCard = isLoading || !!error || !!queue;
 
@@ -469,6 +520,7 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
               onPick={handlePick}
               onConfirmMissing={handleConfirmMissing}
               alsoOn={alsoOn}
+              {...vinylRowActions}
             />
             {potentialMatches.length > potentialLimit && (
               <div className="flex items-center justify-between text-sm text-muted-foreground">
@@ -551,6 +603,7 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
                   onPick={handlePick}
                   onConfirmMissing={handleConfirmMissing}
                   alsoOn={alsoOn}
+                  {...vinylRowActions}
                 />
                 {toReview.length > queueLimit && (
                   <div className="flex items-center justify-between text-sm text-muted-foreground">
@@ -567,6 +620,25 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
           </CardContent>
         </Card>
       )}
+
+      {queue && !isLoading && (
+        <NotWantedSummary
+          tracks={notWanted}
+          open={notWantedOpen}
+          onOpenChange={setNotWantedOpen}
+          limit={notWantedLimit}
+          onShowMore={() => setNotWantedLimit(limit => limit + SUMMARY_PAGE_SIZE)}
+          onUndo={track => void handleUndo([{ source: 'vinyl', trackMatchId: track.trackMatchId }])}
+        />
+      )}
+
+      <ChooseMixesDialog
+        tracks={chooseMixesTracks}
+        onOpenChange={open => {
+          if (!open) setChooseMixesRecordId(null);
+        }}
+        onConfirm={handleChooseMixesConfirm}
+      />
 
       {/* The loaded queue holds only the sources the Source filter loaded. */}
       {queue && !isLoading && (

@@ -540,6 +540,7 @@ export type Database = {
           match_method: string | null
           matched_at: string | null
           mp3_id: string | null
+          not_wanted: boolean
           notes: string | null
           physical_media_id: string
           reviewed_at: string | null
@@ -556,6 +557,7 @@ export type Database = {
           match_method?: string | null
           matched_at?: string | null
           mp3_id?: string | null
+          not_wanted?: boolean
           notes?: string | null
           physical_media_id: string
           reviewed_at?: string | null
@@ -572,6 +574,7 @@ export type Database = {
           match_method?: string | null
           matched_at?: string | null
           mp3_id?: string | null
+          not_wanted?: boolean
           notes?: string | null
           physical_media_id?: string
           reviewed_at?: string | null
