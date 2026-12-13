@@ -2,9 +2,8 @@ import type { ReviewItem } from '@/services/manualMatch.service';
 import {
   queueTrackKey,
   queueTrackRef,
-  type QueueAutoConfirmed,
-  type QueueConfirmedMissing,
   type QueueReviewItem,
+  type QueueRow,
   type SourceFilter,
   type TrackSource,
 } from '@/services/reviewQueue.service';
@@ -26,8 +25,6 @@ export const SOURCE_FILTER_OPTIONS: { value: SourceFilter; label: string }[] = [
 export function parseSourceFilter(value: string | null): SourceFilter {
   return value === 'spotify' || value === 'vinyl' ? value : 'all';
 }
-
-type QueueRow = QueueReviewItem | QueueAutoConfirmed | QueueConfirmedMissing;
 
 /** How a queue row names its track, whichever source it comes from. */
 export interface QueueRowDisplay {
@@ -97,6 +94,33 @@ export function sourceBreakdown(counts: Record<TrackSource, number>, sources: Tr
   if (sources.length < 2) return null;
   return sources.map(source => `${counts[source]} ${SOURCE_LABEL[source]}`).join(' · ');
 }
+
+/** A vinyl row of the review queue. */
+export type VinylQueueReviewItem = Extract<QueueReviewItem, { source: 'vinyl' }>;
+
+/**
+ * The tracks of one record still in the review queue, in tracklist order (MAK-240). The queue's
+ * filters apply to a whole record (supergenre, style) or to its record artist, so a loaded queue
+ * holds every one of a record's tracks that still needs a decision.
+ */
+export function recordTracksToReview(items: QueueReviewItem[], recordId: string): VinylQueueReviewItem[] {
+  return items
+    .filter((item): item is VinylQueueReviewItem => item.source === 'vinyl' && item.vinylTrack.recordId === recordId)
+    .sort((a, b) => a.vinylTrack.trackIndex - b.vinylTrack.trackIndex);
+}
+
+/** How many tracks of each record are still in the review queue, by record id. */
+export function toReviewCountByRecord(items: QueueReviewItem[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    if (item.source !== 'vinyl') continue;
+    counts.set(item.vinylTrack.recordId, (counts.get(item.vinylTrack.recordId) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** The fewest tracks a record needs in the queue for Choose mixes to be offered. */
+export const CHOOSE_MIXES_MIN_TRACKS = 2;
 
 /** What a person can do on a review queue row. */
 export type RowAction = 'confirm' | 'reject' | 'pick' | 'confirmMissing';

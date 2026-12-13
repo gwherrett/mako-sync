@@ -11,6 +11,7 @@ import {
 } from './trackMatching.service';
 import type { LocalTrack } from './trackMatchingEngine';
 import {
+  DB_BATCH_SIZE,
   TIER_MATCH_METHOD,
   groupDecisionsByKey,
   groupForReview,
@@ -24,6 +25,7 @@ import {
   type ConfirmMissingOptions,
   type ConfirmedMissingOf,
   type GroupInput,
+  type NotWantedOf,
   type RejectCandidateOptions,
   type ReviewGroups,
   type ReviewItemOf,
@@ -51,6 +53,7 @@ export interface VinylSubject {
 export type VinylAutoConfirmedMatch = AutoConfirmedOf<VinylSubject>;
 export type VinylReviewItem = ReviewItemOf<VinylSubject>;
 export type VinylConfirmedMissingTrack = ConfirmedMissingOf<VinylSubject>;
+export type VinylNotWantedTrack = NotWantedOf<VinylSubject>;
 
 export interface VinylReviewCandidates extends ReviewGroups<VinylSubject> {
   /** Every local track the user has, for search-and-pick. */
@@ -94,7 +97,7 @@ async function fetchVinylDecisions(
       supabase
         .from('vinyl_track_matches')
         .select(
-          'id, physical_media_id, track_index, track_position, track_title, mp3_id, is_confirmed, match_method, match_confidence, matched_at, source, reviewed_at, failure_category, notes, physical_media!inner(user_id)'
+          'id, physical_media_id, track_index, track_position, track_title, mp3_id, is_confirmed, match_method, match_confidence, matched_at, source, reviewed_at, failure_category, notes, not_wanted, physical_media!inner(user_id)'
         )
         .eq('physical_media.user_id', userId)
         .order('id')
@@ -166,6 +169,38 @@ async function rejectUnreviewedSuggestions(track: VinylTrackRef, reviewedAt: str
   }
 }
 
+/** `rejectUnreviewedSuggestions` for several tracks on one record, in one update. */
+async function rejectUnreviewedSuggestionsOn(
+  recordId: string,
+  trackIndexes: number[],
+  reviewedAt: string
+): Promise<void> {
+  const { error } = await timedWrite(
+    supabase
+      .from('vinyl_track_matches')
+      .update({ is_confirmed: false, reviewed_at: reviewedAt })
+      .eq('physical_media_id', recordId)
+      .in('track_index', trackIndexes)
+      .is('is_confirmed', null)
+      .then(r => r),
+    'reject unreviewed suggestions'
+  );
+  if (error) {
+    throw new Error(`Saved the decision, but failed to reject the other suggestions: ${error.message}`);
+  }
+}
+
+/** Tracks grouped by record id, in the order they were given. */
+function byRecord(tracks: VinylTrackRef[]): Map<string, VinylTrackRef[]> {
+  const records = new Map<string, VinylTrackRef[]>();
+  for (const track of tracks) {
+    const onRecord = records.get(track.recordId);
+    if (onRecord) onRecord.push(track);
+    else records.set(track.recordId, [track]);
+  }
+  return records;
+}
+
 export class VinylMatchService {
   /**
    * Vinyl engine results for the filters, sorted into review groups using the decisions
@@ -181,7 +216,7 @@ export class VinylMatchService {
     const groups = { ...groupForReview(inputs, decisionsByTrack), localTracks: allLocalTracks };
     console.log(
       `🧾 Vinyl review queue: ${groups.toReview.length} to review, ${groups.autoConfirmed.length} exact, ` +
-      `${groups.confirmedMissing.length} confirmed missing`
+      `${groups.confirmedMissing.length} confirmed missing, ${groups.notWanted.length} not wanted`
     );
     return groups;
   }
@@ -235,7 +270,7 @@ export class VinylMatchService {
         supabase
           .from('vinyl_track_matches')
           .select(
-            'id, physical_media_id, track_index, track_position, track_title, mp3_id, is_confirmed, match_method, match_confidence, matched_at, source, reviewed_at, failure_category, notes'
+            'id, physical_media_id, track_index, track_position, track_title, mp3_id, is_confirmed, match_method, match_confidence, matched_at, source, reviewed_at, failure_category, notes, not_wanted'
           )
           .eq('physical_media_id', record.id)
           .order('id')
@@ -335,6 +370,46 @@ export class VinylMatchService {
 
     await rejectUnreviewedSuggestions(track, reviewedAt);
     return data.id;
+  }
+
+  /**
+   * Mark vinyl tracks as not wanted locally (MAK-239), then reject their other unreviewed
+   * suggestions. One insert for every track, in batches of DB_BATCH_SIZE; fails if a track
+   * already has a confirmed row. Returns the new rows' ids, in the order of `tracks`.
+   */
+  static async markNotWanted(tracks: VinylTrackRef[]): Promise<string[]> {
+    if (tracks.length === 0) return [];
+    const reviewedAt = nowIso();
+    const ids: string[] = [];
+    for (let i = 0; i < tracks.length; i += DB_BATCH_SIZE) {
+      const batch = tracks.slice(i, i + DB_BATCH_SIZE);
+      const { data, error } = await timedWrite(
+        supabase
+          .from('vinyl_track_matches')
+          .insert(
+            batch.map(track => ({
+              ...trackColumns(track),
+              mp3_id: null,
+              is_confirmed: true,
+              not_wanted: true,
+              match_method: 'manual',
+              source: 'human',
+              reviewed_at: reviewedAt,
+            }))
+          )
+          .select('id')
+          .then(r => r),
+        'mark not wanted'
+      );
+      if (error) throw new Error(`Failed to mark not wanted after ${i} tracks: ${error.message}`);
+      // Postgres returns inserted rows in the order of the VALUES list.
+      ids.push(...(data ?? []).map(row => row.id));
+    }
+
+    for (const [recordId, onRecord] of byRecord(tracks)) {
+      await rejectUnreviewedSuggestionsOn(recordId, onRecord.map(track => track.trackIndex), reviewedAt);
+    }
+    return ids;
   }
 
   /**

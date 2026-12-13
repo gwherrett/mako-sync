@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Loader2, Disc3, CheckCircle2, XCircle, CircleHelp } from 'lucide-react';
+import { Loader2, Disc3, CheckCircle2, XCircle, CircleHelp, MinusCircle } from 'lucide-react';
 import { useVinylRecordReview } from '@/hooks/useVinylRecordReview';
 import { usePhysicalMedia } from '@/hooks/usePhysicalMedia';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -37,6 +37,7 @@ const STATUS_ICONS: Record<VinylTrackDisplay, React.ReactNode> = {
   found: <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />,
   toReview: <CircleHelp className="h-4 w-4 text-amber-500 shrink-0" />,
   missing: <XCircle className="h-4 w-4 text-red-400 shrink-0" />,
+  notWanted: <MinusCircle className="h-4 w-4 text-muted-foreground shrink-0" />,
 };
 
 function RatingDisplay({ rating }: { rating: number | null }) {
@@ -140,6 +141,7 @@ export const VinylDetailPanel: React.FC<VinylDetailPanelProps> = ({ record, open
                       {counts.found}/{trackCount} in library
                       {counts.toReview > 0 && ` · ${counts.toReview} to review`}
                       {counts.missing > 0 && ` · ${counts.missing} missing`}
+                      {counts.notWanted > 0 && ` · ${counts.notWanted} not wanted`}
                       {counts.toReview > 0 && (
                         <>
                           {' · '}

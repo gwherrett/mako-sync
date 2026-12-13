@@ -70,18 +70,23 @@ describe('vinylTrackDisplay and summarizeRecordReview', () => {
     {
       vinylTrack: { trackIndex: 5 } as VinylTrackReview['vinylTrack'],
       review: trackReviewStatus(NONE, [decision('d2', 'l9', true)]), // a hand-picked file the engine didn't suggest
+    },
+    {
+      vinylTrack: { trackIndex: 6 } as VinylTrackReview['vinylTrack'],
+      // Not wanted (MAK-239) beats a core-title candidate.
+      review: trackReviewStatus(TIER2, [{ ...decision('d3', null, true), not_wanted: true }]),
     }
   );
 
   it('counts confirmed and exact matches as found, undecided tracks as to review, and confirmed missing as missing', () => {
     expect(reviews.map(r => vinylTrackDisplay(r.review))).toEqual([
-      'found', 'toReview', 'toReview', 'toReview', 'missing', 'found',
+      'found', 'toReview', 'toReview', 'toReview', 'missing', 'found', 'notWanted',
     ]);
   });
 
   it('counts each state', () => {
-    expect(summarizeRecordReview(reviews)).toEqual({ found: 2, toReview: 3, missing: 1 });
-    expect(summarizeRecordReview([])).toEqual({ found: 0, toReview: 0, missing: 0 });
+    expect(summarizeRecordReview(reviews)).toEqual({ found: 2, toReview: 3, missing: 1, notWanted: 1 });
+    expect(summarizeRecordReview([])).toEqual({ found: 0, toReview: 0, missing: 0, notWanted: 0 });
   });
 
   it('links to Review Matches with the Vinyl source', () => {
@@ -108,6 +113,8 @@ describe('vinylTrackTooltip', () => {
 
   it('shows confirmed missing, with notes', () => {
     expect(vinylTrackTooltip(trackReviewStatus(NONE, [decision('d1', null, true)]), localById)).toBe('Confirmed missing');
+    expect(vinylTrackTooltip(trackReviewStatus(NONE, [{ ...decision('d1', null, true), not_wanted: true }]), localById))
+      .toBe('Not wanted');
     expect(vinylTrackTooltip(trackReviewStatus(NONE, [decision('d1', null, true, 'white label')]), localById))
       .toBe('Confirmed missing: white label');
   });

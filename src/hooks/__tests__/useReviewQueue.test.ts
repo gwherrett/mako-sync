@@ -10,6 +10,7 @@ import { DuplicateDetectionService } from '@/services/duplicateDetection.service
 import {
   ReviewQueueService,
   type QueueConfirmedMissing,
+  type QueueNotWanted,
   type QueueReviewItem,
   type QueueTrackRef,
   type ReviewQueue,
@@ -30,6 +31,7 @@ vi.mock('@/services/reviewQueue.service', async importOriginal => ({
     confirmMatch: vi.fn(),
     rejectCandidate: vi.fn(),
     confirmTrueMissing: vi.fn(),
+    markNotWanted: vi.fn(),
     undoDecision: vi.fn(),
   },
 }));
@@ -80,9 +82,15 @@ const V1 = vinylItem('r1', 1);
 const SPOTIFY_REF: QueueTrackRef = { source: 'spotify', spotifyLikedId: 's1' };
 const VINYL_REF: QueueTrackRef = { source: 'vinyl', vinylTrack: vinylTrack('r1', 1) };
 
-function queueOf(toReview: QueueReviewItem[], confirmedMissing: QueueConfirmedMissing[] = []): ReviewQueue {
-  return { autoConfirmed: [], toReview, confirmedMissing, localTracks: [] };
+function queueOf(
+  toReview: QueueReviewItem[],
+  confirmedMissing: QueueConfirmedMissing[] = [],
+  notWanted: QueueNotWanted[] = []
+): ReviewQueue {
+  return { autoConfirmed: [], toReview, confirmedMissing, notWanted, localTracks: [] };
 }
+
+type VinylItem = Extract<QueueReviewItem, { source: 'vinyl' }>;
 
 function setup() {
   const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
@@ -97,7 +105,7 @@ function setup() {
   return { queryClient, toast, invalidate, mutations, run, cached };
 }
 
-const keysOf = (rows: QueueReviewItem[] | QueueConfirmedMissing[] | undefined) =>
+const keysOf = (rows: QueueReviewItem[] | QueueConfirmedMissing[] | QueueNotWanted[] | undefined) =>
   rows?.map(row => (row.source === 'spotify' ? row.spotifyTrack.id : `${row.vinylTrack.recordId}:${row.vinylTrack.trackIndex}`));
 
 describe('reviewQueueQueryKey', () => {
@@ -250,6 +258,64 @@ describe('useReviewQueue mutations — the decided row leaves the queue', () => 
     await run(mutations.undoDecision, { source: 'vinyl', trackMatchId: 'id-1' });
 
     expect(keysOf(cached()?.confirmedMissing)).toEqual(['s1', 'r1:1']);
+  });
+});
+
+describe('useReviewQueue mutations — not wanted (MAK-239)', () => {
+  const V2 = vinylItem('r1', 2);
+  const OTHER = vinylItem('r2', 0);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(ReviewQueueService.markNotWanted).mockResolvedValue(['nw-1', 'nw-2']);
+    vi.mocked(ReviewQueueService.undoDecision).mockResolvedValue(undefined);
+  });
+
+  it("passes the rows' vinyl tracks to the service", async () => {
+    const { mutations, run } = setup();
+
+    await run(mutations.markNotWanted, { rows: [V0, V2] as VinylItem[] });
+
+    expect(ReviewQueueService.markNotWanted).toHaveBeenCalledWith([
+      expect.objectContaining({ recordId: 'r1', trackIndex: 0 }),
+      expect.objectContaining({ recordId: 'r1', trackIndex: 2 }),
+    ]);
+  });
+
+  it('moves the marked rows to Not wanted with their new row ids, and leaves the rest', async () => {
+    const { mutations, run, queryClient, cached, invalidate } = setup();
+    queryClient.setQueryData(QUEUE_KEY, queueOf([S1, V0, V1, V2, OTHER]));
+
+    await run(mutations.markNotWanted, { rows: [V0, V2] as VinylItem[] });
+
+    expect(keysOf(cached()?.toReview)).toEqual(['s1', 'r1:1', 'r2:0']);
+    expect(keysOf(cached()?.notWanted)).toEqual(['r1:0', 'r1:2']);
+    expect(cached()?.notWanted.map(row => row.trackMatchId)).toEqual(['nw-1', 'nw-2']);
+    expect(cached()?.confirmedMissing).toEqual([]);
+    expect(invalidate).toHaveBeenCalled();
+  });
+
+  it('undoDecision drops the row from Not wanted', async () => {
+    const { mutations, run, queryClient, cached } = setup();
+    const notWanted = (item: QueueReviewItem, trackMatchId: string): QueueNotWanted => ({
+      source: 'vinyl', vinylTrack: (item as VinylItem).vinylTrack, trackMatchId, reviewedAt: null,
+    });
+    queryClient.setQueryData(QUEUE_KEY, queueOf([], [], [notWanted(V0, 'nw-1'), notWanted(V2, 'nw-2')]));
+
+    await run(mutations.undoDecision, { source: 'vinyl', trackMatchId: 'nw-1' });
+
+    expect(keysOf(cached()?.notWanted)).toEqual(['r1:2']);
+  });
+
+  it('shows a toast when marking fails', async () => {
+    vi.mocked(ReviewQueueService.markNotWanted).mockRejectedValue(new Error('duplicate key value'));
+    const { mutations, run, toast } = setup();
+
+    await expect(run(mutations.markNotWanted, { rows: [V0] as VinylItem[] })).rejects.toThrow('duplicate key value');
+
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Could not mark not wanted', variant: 'destructive' })
+    );
   });
 });
 
