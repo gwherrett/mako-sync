@@ -24,24 +24,22 @@ interface ChooseMixesDialogProps {
 
 /**
  * Choose the mixes you want from a record in one step (MAK-240). Every track you don't tick is
- * marked not wanted; ticked tracks stay in the queue for the usual review.
+ * marked not wanted; ticked tracks stay in the queue for the usual review. Give it a new `key`
+ * each time it opens, so it always opens with nothing ticked.
  */
 export function ChooseMixesDialog({ tracks, onOpenChange, onConfirm, isSaving = false }: ChooseMixesDialogProps) {
   const open = tracks.length > 0;
   const record = tracks[0]?.vinylTrack;
-  // Keyed by record, so reopening the dialog on another record starts with nothing ticked.
-  const [wanted, setWanted] = useState<{ recordId: string | null; keys: ReadonlySet<string> }>({
-    recordId: null,
-    keys: new Set(),
-  });
-  const wantedKeys = wanted.recordId === record?.recordId ? wanted.keys : new Set<string>();
+  const [wantedKeys, setWantedKeys] = useState<ReadonlySet<string>>(new Set());
   const notWanted = tracks.filter(track => !wantedKeys.has(queueRowKey(track)));
 
   const toggle = (key: string, checked: boolean) => {
-    const keys = new Set(wantedKeys);
-    if (checked) keys.add(key);
-    else keys.delete(key);
-    setWanted({ recordId: record?.recordId ?? null, keys });
+    setWantedKeys(prev => {
+      const keys = new Set(prev);
+      if (checked) keys.add(key);
+      else keys.delete(key);
+      return keys;
+    });
   };
 
   return (

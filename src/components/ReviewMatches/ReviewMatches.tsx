@@ -93,8 +93,10 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
   const [summaryLimit, setSummaryLimit] = useState(SUMMARY_PAGE_SIZE);
   const [notWantedOpen, setNotWantedOpen] = useState(false);
   const [notWantedLimit, setNotWantedLimit] = useState(SUMMARY_PAGE_SIZE);
-  // The record Choose mixes is open on, or null.
+  // The record Choose mixes is open on, or null. Each open gets a new key, so the dialog
+  // opens with nothing ticked even on the record it was last open on.
   const [chooseMixesRecordId, setChooseMixesRecordId] = useState<string | null>(null);
+  const [chooseMixesOpenCount, setChooseMixesOpenCount] = useState(0);
 
   const { genrePairs, stylePairs, isLoading: isLoadingFilters } = useQueueFilterOptions(source, superGenre);
   const {
@@ -203,17 +205,22 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
     });
   };
 
-  const handleUndo = async (decisions: QueueDecisionRef[]) => {
+  /** `tracks` is how many tracks the decisions cover, for the toast's wording. */
+  const handleUndo = async (decisions: QueueDecisionRef[], tracks = 1) => {
     try {
       for (const decision of decisions) await undoDecision(decision);
     } catch {
       return; // The hook shows the error.
     }
-    toast({ title: 'Decision undone', description: 'The track is back in the review queue.' });
+    toast(
+      tracks === 1
+        ? { title: 'Decision undone', description: 'The track is back in the review queue.' }
+        : { title: 'Decisions undone', description: `${tracks} tracks are back in the review queue.` }
+    );
   };
 
-  const undoAction = (decisions: QueueDecisionRef[]) => (
-    <ToastAction altText="Undo this decision" onClick={() => void handleUndo(decisions)}>
+  const undoAction = (decisions: QueueDecisionRef[], tracks = 1) => (
+    <ToastAction altText="Undo this decision" onClick={() => void handleUndo(decisions, tracks)}>
       Undo
     </ToastAction>
   );
@@ -251,7 +258,7 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
         title: `${title} for ${copies.length === 1 ? 'both copies' : `all ${copies.length + 1} copies`}`,
         description: `"${trackTitle}" by ${trackArtist}`,
         duration: UNDO_TOAST_MS,
-        action: undoAction(decisions),
+        action: undoAction(decisions, copies.length + 1),
       });
     } catch {
       // The hook shows the error. A copy that wasn't saved stays in the queue.
@@ -327,7 +334,10 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
         description:
           rows.length === 1 ? `"${first.title}" by ${first.recordArtist}` : `${first.recordTitle} by ${first.recordArtist}`,
         duration: UNDO_TOAST_MS,
-        action: undoAction(ids.map(trackMatchId => ({ source: 'vinyl', trackMatchId }))),
+        action: undoAction(
+          ids.map(trackMatchId => ({ source: 'vinyl', trackMatchId })),
+          rows.length
+        ),
       });
     } catch {
       // The hook shows the error. The rows stay in the queue.
@@ -372,7 +382,10 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
   );
   const vinylRowActions = {
     onNotWanted: (item: VinylQueueReviewItem) => void handleMarkNotWanted([item]),
-    onChooseMixes: (item: VinylQueueReviewItem) => setChooseMixesRecordId(item.vinylTrack.recordId),
+    onChooseMixes: (item: VinylQueueReviewItem) => {
+      setChooseMixesOpenCount(count => count + 1);
+      setChooseMixesRecordId(item.vinylTrack.recordId);
+    },
     toReviewByRecord,
   };
   const breakdownOf = (rows: { source: 'spotify' | 'vinyl' }[]) => sourceBreakdown(countBySource(rows), loadedSources);
@@ -633,6 +646,7 @@ const ReviewMatches: React.FC<ReviewMatchesProps> = ({ superGenres, source: init
       )}
 
       <ChooseMixesDialog
+        key={chooseMixesOpenCount}
         tracks={chooseMixesTracks}
         onOpenChange={open => {
           if (!open) setChooseMixesRecordId(null);
