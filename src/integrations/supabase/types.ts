@@ -10,24 +10,50 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "12.2.12 (cd3cf9e)"
+    PostgrestVersion: "14.5"
+  }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
   }
   public: {
     Tables: {
       album_genres: {
         Row: {
           cached_at: string
-          genres: Json
+          genres: NonNullable<Json>
           spotify_album_id: string
         }
+        ComputedFields: never
         Insert: {
           cached_at?: string
-          genres: Json
+          genres: NonNullable<Json>
           spotify_album_id: string
         }
         Update: {
           cached_at?: string
-          genres?: Json
+          genres?: NonNullable<Json>
           spotify_album_id?: string
         }
         Relationships: []
@@ -35,18 +61,97 @@ export type Database = {
       artist_genres: {
         Row: {
           cached_at: string
-          genres: Json
+          genres: NonNullable<Json>
           spotify_artist_id: string
         }
+        ComputedFields: never
         Insert: {
           cached_at?: string
-          genres: Json
+          genres: NonNullable<Json>
           spotify_artist_id: string
         }
         Update: {
           cached_at?: string
-          genres?: Json
+          genres?: NonNullable<Json>
           spotify_artist_id?: string
+        }
+        Relationships: []
+      }
+      discogs_connections: {
+        Row: {
+          access_secret_secret_id: string | null
+          access_token_secret_id: string | null
+          created_at: string
+          discogs_username: string | null
+          id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          access_secret_secret_id?: string | null
+          access_token_secret_id?: string | null
+          created_at?: string
+          discogs_username?: string | null
+          id?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          access_secret_secret_id?: string | null
+          access_token_secret_id?: string | null
+          created_at?: string
+          discogs_username?: string | null
+          id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      discogs_genre_map_overrides: {
+        Row: {
+          discogs_term: string
+          id: string
+          super_genre: Database["public"]["Enums"]["super_genre"]
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          discogs_term: string
+          id?: string
+          super_genre: Database["public"]["Enums"]["super_genre"]
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          discogs_term?: string
+          id?: string
+          super_genre?: Database["public"]["Enums"]["super_genre"]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      discogs_term_map_base: {
+        Row: {
+          discogs_term: string
+          super_genre: Database["public"]["Enums"]["super_genre"]
+          term_type: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          discogs_term: string
+          super_genre: Database["public"]["Enums"]["super_genre"]
+          term_type: string
+          updated_at?: string
+        }
+        Update: {
+          discogs_term?: string
+          super_genre?: Database["public"]["Enums"]["super_genre"]
+          term_type?: string
+          updated_at?: string
         }
         Relationships: []
       }
@@ -83,6 +188,7 @@ export type Database = {
           user_id: string
           year: number | null
         }
+        ComputedFields: never
         Insert: {
           album?: string | null
           artist?: string | null
@@ -158,6 +264,7 @@ export type Database = {
           sync_status: string | null
           synced_at: string | null
         }
+        ComputedFields: never
         Insert: {
           fields_updated?: Json | null
           id?: string
@@ -184,6 +291,94 @@ export type Database = {
           },
         ]
       }
+      physical_media: {
+        Row: {
+          artist: string
+          catalogue_number: string | null
+          country: string | null
+          cover_image_url: string | null
+          created_at: string
+          discogs_instance_id: number | null
+          discogs_master_id: number | null
+          discogs_release_id: number | null
+          discogs_synced_at: string | null
+          format: string | null
+          format_details: string | null
+          genres: string[] | null
+          id: string
+          label: string | null
+          lowest_price_cad: number | null
+          notes: string | null
+          pressing: string | null
+          rating: number | null
+          styles: string[] | null
+          suggested_price_cad: number | null
+          super_genre: string | null
+          title: string
+          tracklist: Json | null
+          updated_at: string
+          user_id: string
+          year: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          artist: string
+          catalogue_number?: string | null
+          country?: string | null
+          cover_image_url?: string | null
+          created_at?: string
+          discogs_instance_id?: number | null
+          discogs_master_id?: number | null
+          discogs_release_id?: number | null
+          discogs_synced_at?: string | null
+          format?: string | null
+          format_details?: string | null
+          genres?: string[] | null
+          id?: string
+          label?: string | null
+          lowest_price_cad?: number | null
+          notes?: string | null
+          pressing?: string | null
+          rating?: number | null
+          styles?: string[] | null
+          suggested_price_cad?: number | null
+          super_genre?: string | null
+          title: string
+          tracklist?: Json | null
+          updated_at?: string
+          user_id: string
+          year?: number | null
+        }
+        Update: {
+          artist?: string
+          catalogue_number?: string | null
+          country?: string | null
+          cover_image_url?: string | null
+          created_at?: string
+          discogs_instance_id?: number | null
+          discogs_master_id?: number | null
+          discogs_release_id?: number | null
+          discogs_synced_at?: string | null
+          format?: string | null
+          format_details?: string | null
+          genres?: string[] | null
+          id?: string
+          label?: string | null
+          lowest_price_cad?: number | null
+          notes?: string | null
+          pressing?: string | null
+          rating?: number | null
+          styles?: string[] | null
+          suggested_price_cad?: number | null
+          super_genre?: string | null
+          title?: string
+          tracklist?: Json | null
+          updated_at?: string
+          user_id?: string
+          year?: number | null
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_url: string | null
@@ -195,6 +390,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           bio?: string | null
@@ -234,6 +430,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           access_token: string
           access_token_secret_id: string
@@ -274,6 +471,7 @@ export type Database = {
           super_genre: Database["public"]["Enums"]["super_genre"] | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           spotify_genre: string
           super_genre?: Database["public"]["Enums"]["super_genre"] | null
@@ -294,6 +492,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           spotify_genre: string
@@ -339,11 +538,12 @@ export type Database = {
           primary_artist: string | null
           spotify_id: string
           super_genre: Database["public"]["Enums"]["super_genre"] | null
-          super_genre_manual_override: boolean
+          super_genre_manual_override: boolean | null
           title: string
           user_id: string
           year: number | null
         }
+        ComputedFields: never
         Insert: {
           added_at?: string | null
           album?: string | null
@@ -364,7 +564,7 @@ export type Database = {
           primary_artist?: string | null
           spotify_id: string
           super_genre?: Database["public"]["Enums"]["super_genre"] | null
-          super_genre_manual_override?: boolean
+          super_genre_manual_override?: boolean | null
           title: string
           user_id: string
           year?: number | null
@@ -389,7 +589,7 @@ export type Database = {
           primary_artist?: string | null
           spotify_id?: string
           super_genre?: Database["public"]["Enums"]["super_genre"] | null
-          super_genre_manual_override?: boolean
+          super_genre_manual_override?: boolean | null
           title?: string
           user_id?: string
           year?: number | null
@@ -415,6 +615,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           artists_processed?: number
           cached_genres?: Json | null
@@ -467,6 +668,7 @@ export type Database = {
           source: string
           spotify_track_id: string
         }
+        ComputedFields: never
         Insert: {
           failure_category?: string | null
           id?: string
@@ -518,6 +720,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -552,6 +755,7 @@ export type Database = {
           track_position: string
           track_title: string
         }
+        ComputedFields: never
         Insert: {
           failure_category?: string | null
           id?: string
@@ -605,16 +809,39 @@ export type Database = {
       }
     }
     Views: {
+      v_effective_discogs_term_map: {
+        Row: {
+          discogs_term: string | null
+          is_overridden: boolean | null
+          super_genre: string | null
+          term_type: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
       v_effective_spotify_genre_map: {
         Row: {
           is_overridden: boolean | null
           spotify_genre: string | null
           super_genre: Database["public"]["Enums"]["super_genre"] | null
         }
+        ComputedFields: never
         Relationships: []
       }
     }
     Functions: {
+      compute_discogs_super_genre: {
+        Args: { p_genres: string[]; p_styles: string[]; p_user_id: string }
+        Returns: string
+      }
+      delete_discogs_token_from_vault: {
+        Args: { p_secret_id: string }
+        Returns: undefined
+      }
+      get_discogs_token_from_vault: {
+        Args: { p_secret_id: string }
+        Returns: string
+      }
       get_distinct_local_albums: {
         Args: { user_uuid: string }
         Returns: {
@@ -648,6 +875,14 @@ export type Database = {
         Args: { p_connection_id: string }
         Returns: undefined
       }
+      recompute_all_discogs_super_genres: {
+        Args: { p_user_id: string }
+        Returns: undefined
+      }
+      store_discogs_token_in_vault: {
+        Args: { p_token_name: string; p_token_value: string; p_user_id: string }
+        Returns: string
+      }
     }
     Enums: {
       app_role: "admin" | "user"
@@ -670,15 +905,13 @@ export type Database = {
         | "Orchestral"
         | "Other"
         | "Pop"
-        | "Reggae/Dancehall"
+        | "Reggae-Dancehall"
         | "Rock"
         | "Seasonal"
-        | "Soul-Jazz"
-        | "Urban"
-        | "World"
         | "Soul-Funk"
         | "Soundtrack"
-        | "Reggae-Dancehall"
+        | "Urban"
+        | "World"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -694,12 +927,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -723,11 +956,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -748,11 +981,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -773,11 +1006,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -790,11 +1023,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -804,6 +1037,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {
       app_role: ["admin", "user"],
@@ -826,15 +1062,13 @@ export const Constants = {
         "Orchestral",
         "Other",
         "Pop",
-        "Reggae/Dancehall",
+        "Reggae-Dancehall",
         "Rock",
         "Seasonal",
-        "Soul-Jazz",
-        "Urban",
-        "World",
         "Soul-Funk",
         "Soundtrack",
-        "Reggae-Dancehall",
+        "Urban",
+        "World",
       ],
     },
   },

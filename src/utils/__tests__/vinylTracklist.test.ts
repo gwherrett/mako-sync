@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isVinylTrack, parseTrackLength } from '../vinylTracklist';
+import { isVinylTrack, parseTrackLength, readTracklist } from '../vinylTracklist';
 
 describe('isVinylTrack', () => {
   it('accepts a normal track', () => {
@@ -58,5 +58,30 @@ describe('parseTrackLength (MAK-242)', () => {
     expect(parseTrackLength('1:2')).toBeNull();
     expect(parseTrackLength('1:75:00')).toBeNull();
     expect(parseTrackLength('6:05')).toBe(365);
+  });
+});
+
+describe('readTracklist', () => {
+  it('returns null when there is no tracklist', () => {
+    expect(readTracklist(null)).toBeNull();
+    expect(readTracklist(undefined)).toBeNull();
+    expect(readTracklist({ position: 'A1' })).toBeNull();
+  });
+
+  it('reads saved Discogs entries', () => {
+    expect(readTracklist([
+      { position: 'A1', title: 'Song', duration: '6:32', type_: 'track' },
+      { position: '', title: 'Side B', type_: 'heading' },
+    ])).toEqual([
+      { position: 'A1', title: 'Song', duration: '6:32', type_: 'track' },
+      { position: '', title: 'Side B', duration: null, type_: 'heading' },
+    ]);
+  });
+
+  it('keeps each entry at its index, blanking malformed ones so they are not tracks', () => {
+    const tracks = readTracklist(['junk', null, { position: 3, title: 'Odd' }, { position: 'B1', title: 'Real' }]);
+    expect(tracks).toHaveLength(4);
+    expect(tracks!.map(isVinylTrack)).toEqual([false, false, false, true]);
+    expect(tracks![3].title).toBe('Real');
   });
 });

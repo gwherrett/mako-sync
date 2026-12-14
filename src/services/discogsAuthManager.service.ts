@@ -94,7 +94,7 @@ export class DiscogsAuthManager {
 
         this.setState({
           isConnected: !!data,
-          connection: data as DiscogsConnection | null,
+          connection: data,
           isLoading: false,
           lastCheck: Date.now(),
         });

@@ -26,6 +26,8 @@ function makeRecord(overrides: Partial<PhysicalMediaRecord> = {}): PhysicalMedia
     genres: null,
     styles: null,
     super_genre: null,
+    lowest_price_cad: null,
+    suggested_price_cad: null,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     ...overrides,

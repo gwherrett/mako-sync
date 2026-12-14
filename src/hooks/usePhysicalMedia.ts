@@ -3,7 +3,10 @@ import { supabase } from '@/integrations/supabase/client';
 import { withTimeout } from '@/utils/promiseUtils';
 import { useAuth } from '@/contexts/NewAuthContext';
 import { useToast } from '@/hooks/use-toast';
-import type { PhysicalMediaRecord, NewPhysicalMedia } from '@/types/discogs';
+import type { TablesUpdate } from '@/integrations/supabase/types';
+import type { NewPhysicalMedia } from '@/types/discogs';
+
+type PhysicalMediaUpdate = TablesUpdate<'physical_media'>;
 
 const QUERY_KEY = 'physical_media';
 
@@ -27,7 +30,7 @@ export function usePhysicalMedia() {
         'Fetch physical media timed out'
       );
       if (error) throw new Error(error.message);
-      return (data ?? []) as PhysicalMediaRecord[];
+      return data ?? [];
     },
   });
 
@@ -44,7 +47,7 @@ export function usePhysicalMedia() {
         'Save physical media timed out'
       );
       if (error) throw new Error(error.message);
-      return data as PhysicalMediaRecord;
+      return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [QUERY_KEY, user?.id] });
@@ -56,7 +59,7 @@ export function usePhysicalMedia() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: async ({ id, data }: { id: string; data: Partial<PhysicalMediaRecord> }) => {
+    mutationFn: async ({ id, data }: { id: string; data: PhysicalMediaUpdate }) => {
       const { error } = await withTimeout(
         supabase
           .from('physical_media')
@@ -105,7 +108,7 @@ export function usePhysicalMedia() {
     isLoading,
     error,
     addRecord: addMutation.mutateAsync,
-    updateRecord: (id: string, data: Partial<PhysicalMediaRecord>) =>
+    updateRecord: (id: string, data: PhysicalMediaUpdate) =>
       updateMutation.mutateAsync({ id, data }),
     deleteRecord: deleteMutation.mutateAsync,
     isAdding: addMutation.isPending,

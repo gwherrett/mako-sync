@@ -1,12 +1,6 @@
-export interface DiscogsConnection {
-  id: string;
-  user_id: string;
-  discogs_username: string;
-  access_token_secret_id: string;
-  access_secret_secret_id: string;
-  created_at: string | null;
-  updated_at: string | null;
-}
+import type { Tables, TablesInsert } from '@/integrations/supabase/types';
+
+export type DiscogsConnection = Tables<'discogs_connections'>;
 
 export interface DiscogsSearchResult {
   id: number;
@@ -25,12 +19,13 @@ export interface DiscogsSearchResult {
   releaseTitle?: string;
 }
 
-export interface DiscogsTrack {
+// A type alias, not an interface, so a DiscogsTrack[] is assignable to the Json tracklist column
+export type DiscogsTrack = {
   position: string;
   title: string;
   duration: string | null;
   type_: string | null;
-}
+};
 
 export interface DiscogsRelease {
   id: number;
@@ -48,36 +43,15 @@ export interface DiscogsRelease {
   thumb: string | null;
 }
 
-export interface PhysicalMediaRecord {
-  id: string;
-  user_id: string;
-  discogs_release_id: number | null;
-  discogs_master_id: number | null;
-  artist: string;
-  title: string;
-  label: string | null;
-  catalogue_number: string | null;
-  year: number | null;
-  country: string | null;
-  pressing: 'original' | 'reissue' | 'remaster' | null;
-  rating: number | null;              // Discogs 1-5 scale (1=Poor, 5=Mint); null = unrated
-  discogs_instance_id: number | null; // Discogs collection instance ID after sync
-  discogs_synced_at: string | null;   // ISO timestamp of last Discogs sync
-  format: 'LP' | '12"' | '7"' | '10"' | 'EP' | 'Single' | 'Other' | null;
-  format_details: string | null;
-  notes: string | null;
-  cover_image_url: string | null;
-  tracklist: DiscogsTrack[] | null;
-  genres: string[] | null;
-  styles: string[] | null;
-  super_genre: string | null;
-  lowest_price_cad: number | null;
-  suggested_price_cad: number | null;
-  created_at: string;
-  updated_at: string;
-}
+/**
+ * A physical_media row. `tracklist` is jsonb, so it's typed as Json: read it with
+ * `readTracklist` from `@/utils/vinylTracklist`. `format` is LP, 12", 7", 10", EP, Single or
+ * Other, and `pressing` is original, reissue or remaster; the table doesn't constrain either.
+ * `rating` is Discogs' 1-5 scale (1 = Poor, 5 = Mint), null when unrated.
+ */
+export type PhysicalMediaRecord = Tables<'physical_media'>;
 
-export type NewPhysicalMedia = Omit<PhysicalMediaRecord, 'id' | 'user_id' | 'created_at' | 'updated_at'>;
+export type NewPhysicalMedia = Omit<TablesInsert<'physical_media'>, 'id' | 'user_id' | 'created_at' | 'updated_at'>;
 
 export interface VinylIdentifyResult {
   artist: string | null;
