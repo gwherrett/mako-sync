@@ -10,7 +10,7 @@ import { useVinylRecordReview } from '@/hooks/useVinylRecordReview';
 import { usePhysicalMedia } from '@/hooks/usePhysicalMedia';
 import { useIsMobile } from '@/hooks/use-mobile';
 import type { PhysicalMediaRecord } from '@/types/discogs';
-import { isVinylTrack } from '@/utils/vinylTracklist';
+import { isVinylTrack, readTracklist } from '@/utils/vinylTracklist';
 import {
   REVIEW_VINYL_PATH,
   vinylTrackDisplay,
@@ -73,7 +73,8 @@ export const VinylDetailPanel: React.FC<VinylDetailPanelProps> = ({ record, open
 
   if (!record) return null;
 
-  const trackCount = record.tracklist?.filter(isVinylTrack).length ?? 0;
+  const tracklist = readTracklist(record.tracklist);
+  const trackCount = tracklist?.filter(isVinylTrack).length ?? 0;
 
   return (
     <Sheet open={open} onOpenChange={open => { if (!open) onClose(); }}>
@@ -129,7 +130,7 @@ export const VinylDetailPanel: React.FC<VinylDetailPanelProps> = ({ record, open
           </div>
 
           {/* Tracklist + cross-reference */}
-          {record.tracklist && record.tracklist.length > 0 && (
+          {tracklist && tracklist.length > 0 && (
             <>
               <Separator className="my-4" />
               <div>
@@ -156,7 +157,7 @@ export const VinylDetailPanel: React.FC<VinylDetailPanelProps> = ({ record, open
                   )}
                 </div>
                 <div className="space-y-1">
-                  {record.tracklist.map((t, i) => {
+                  {tracklist.map((t, i) => {
                     // Side headings and index titles label the tracks under them; they aren't tracks
                     if (!isVinylTrack(t)) {
                       if (!t.title?.trim()) return null;
@@ -186,7 +187,7 @@ export const VinylDetailPanel: React.FC<VinylDetailPanelProps> = ({ record, open
             </>
           )}
 
-          {!record.tracklist && (
+          {!tracklist && (
             <p className="text-sm text-muted-foreground mt-4 italic">
               No tracklist available. Sync from Discogs to populate release data.
             </p>

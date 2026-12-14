@@ -6,7 +6,7 @@
  * @returns Promise that resolves with the original promise or rejects with timeout error
  */
 export const withTimeout = <T>(
-  promise: Promise<T>,
+  promise: PromiseLike<T>,
   timeoutMs: number,
   timeoutMessage: string = 'Operation timed out'
 ): Promise<T> => {

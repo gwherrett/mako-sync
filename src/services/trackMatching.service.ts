@@ -12,7 +12,7 @@ import {
 } from './trackMatchingEngine';
 import type { PhysicalMediaRecord } from '@/types/discogs';
 import { applySuperGenreFilter } from '@/types/genreMapping';
-import { isVinylTrack, parseTrackLength } from '@/utils/vinylTracklist';
+import { isVinylTrack, parseTrackLength, readTracklist } from '@/utils/vinylTracklist';
 
 // Supabase caps every response at 1000 rows, whatever .limit() asks for.
 const PAGE_SIZE = 1000;
@@ -126,7 +126,7 @@ export interface VinylMatchCandidates {
 export function flattenVinylRecords(records: PhysicalMediaRecord[]): VinylFlatTrack[] {
   const flat: VinylFlatTrack[] = [];
   for (const record of records) {
-    (record.tracklist ?? []).forEach((track, trackIndex) => {
+    (readTracklist(record.tracklist) ?? []).forEach((track, trackIndex) => {
       if (!isVinylTrack(track)) return;
       flat.push({
         recordId: record.id,
@@ -319,7 +319,7 @@ export class TrackMatchingService {
     };
 
     const records = await fetchAllPages<PhysicalMediaRecord>(
-      (from, to) => buildQuery().order('id').range(from, to).then(r => r as PageResult<PhysicalMediaRecord>),
+      (from, to) => buildQuery().order('id').range(from, to).then(r => r),
       'fetch vinyl tracks'
     );
     const flat = flattenVinylRecords(records);

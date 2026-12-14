@@ -6,6 +6,7 @@ import type { LocalTrack } from '@/services/trackMatchingEngine';
 import { VinylMatchService, type VinylTrackReview } from '@/services/vinylMatch.service';
 import type { PhysicalMediaRecord } from '@/types/discogs';
 import { summarizeRecordReview, type RecordReviewCounts } from '@/utils/vinylTrackStatus';
+import { readTracklist } from '@/utils/vinylTracklist';
 
 interface VinylRecordReviewResult {
   /** One entry per track on the record (headings skipped), keyed by tracklist index. */
@@ -37,7 +38,7 @@ export function useVinylRecordReview(record: PhysicalMediaRecord | null): VinylR
     queryFn: () => TrackMatchingService.fetchLocalTracks(user!.id),
   });
 
-  const hasTracklist = !!record && Array.isArray(record.tracklist) && record.tracklist.length > 0;
+  const hasTracklist = !!record && (readTracklist(record.tracklist)?.length ?? 0) > 0;
 
   const { data, isLoading, error } = useQuery({
     queryKey: [...vinylRecordReviewBaseKey(user?.id), record?.id],
