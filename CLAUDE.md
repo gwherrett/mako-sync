@@ -64,7 +64,7 @@ npm run agents:fix       # Auto-fix violations
 
 ### Key Services (`src/services/`)
 - `normalization.service.ts` - Text normalization for track matching (critical for matching accuracy)
-- `trackMatchingEngine.ts` - Core matching engine (3-tier: exact, core title, fuzzy)
+- `trackMatchingEngine.ts` - Core matching engine (3-tier: exact, core title, fuzzy). Track length (`local_mp3s.duration_seconds`, `spotify_liked.duration_ms`, a Discogs tracklist entry's `duration`) only chooses between files within a tier: a file within `LENGTH_AGREES_SECONDS` of the track ranks first. It never decides whether a track matches; a missing length changes nothing. Review flags a candidate more than `LENGTH_MISMATCH_SECONDS` off
 - `trackMatching.service.ts` - Matching orchestration between Spotify and local files
 - `metadataExtractor.ts` - Audio metadata extraction using music-metadata (MP3, FLAC, M4A); compatibility helpers for genres live in `src/utils/audioTags.ts`
 - `downloadProcessor.service.ts` - Multi-format SuperGenre tag writing; `writeTagsInPlace()` parses each file once to skip those whose Grouping already matches; `writeSuperGenreTag()` dispatches by extension to the MP3 (ID3) or FLAC (Vorbis Comment) writer

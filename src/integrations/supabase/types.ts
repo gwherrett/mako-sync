@@ -327,6 +327,7 @@ export type Database = {
           core_title: string | null
           created_at: string | null
           danceability: number | null
+          duration_ms: number | null
           featured_artists: string[] | null
           genre: string | null
           id: string
@@ -351,6 +352,7 @@ export type Database = {
           core_title?: string | null
           created_at?: string | null
           danceability?: number | null
+          duration_ms?: number | null
           featured_artists?: string[] | null
           genre?: string | null
           id?: string
@@ -375,6 +377,7 @@ export type Database = {
           core_title?: string | null
           created_at?: string | null
           danceability?: number | null
+          duration_ms?: number | null
           featured_artists?: string[] | null
           genre?: string | null
           id?: string

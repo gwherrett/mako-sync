@@ -19,6 +19,8 @@ export interface SpotifyTrack {
   track: {
     id: string
     name: string
+    /** The track's length in milliseconds. */
+    duration_ms?: number | null
     artists: Array<{ name: string; id: string }>
     album: {
       id: string

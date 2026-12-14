@@ -78,6 +78,12 @@ describe('TrackMatchingService', () => {
       expect(argsOf(calls, 'local_mp3s', 'eq')).toEqual([['user_id', 'user-123']]);
     });
 
+    it('reads each file\'s length, for the engine to choose between files (MAK-242)', async () => {
+      const calls = mockTables({ local_mp3s: [] });
+      await TrackMatchingService.fetchLocalTracks('user-123');
+      expect(String(argsOf(calls, 'local_mp3s', 'select')[0][0])).toContain('duration_seconds');
+    });
+
     it('pages past the 1000-row cap, ordered by id', async () => {
       const tracks = Array.from({ length: 2500 }, (_, i) => local(`l${i}`, `Track ${i}`, 'Artist'));
       const calls = mockTables({ local_mp3s: tracks });
@@ -125,6 +131,12 @@ describe('TrackMatchingService', () => {
       expect(result).toEqual(tracks);
       expect(supabase.from).toHaveBeenCalledWith('spotify_liked');
       expect(argsOf(calls, 'spotify_liked', 'eq')).toEqual([['user_id', 'user-123']]);
+    });
+
+    it('reads each like\'s length (MAK-242)', async () => {
+      const calls = mockTables({ spotify_liked: [] });
+      await TrackMatchingService.fetchSpotifyTracks('user-123');
+      expect(String(argsOf(calls, 'spotify_liked', 'select')[0][0])).toContain('duration_ms');
     });
 
     it('applies the supergenre → genre → artist cascade', async () => {
@@ -460,7 +472,7 @@ describe('TrackMatchingService', () => {
             { position: '', title: 'This Side' },
             { position: 'A1', title: 'First' },
             { position: '', title: 'Medley', type_: 'index' },
-            { position: 'B1', title: 'Second', type_: 'track' },
+            { position: 'B1', title: 'Second', type_: 'track', duration: '6:32' },
           ]),
           vinylRecord('r2', 'Artist', null),
         ],
@@ -470,8 +482,8 @@ describe('TrackMatchingService', () => {
 
       expect(records).toHaveLength(2);
       expect(flat).toEqual([
-        { recordId: 'r1', recordTitle: 'Record r1', recordArtist: 'Artist', coverImageUrl: null, super_genre: 'House', position: 'A1', title: 'First', trackIndex: 1 },
-        { recordId: 'r1', recordTitle: 'Record r1', recordArtist: 'Artist', coverImageUrl: null, super_genre: 'House', position: 'B1', title: 'Second', trackIndex: 3 },
+        { recordId: 'r1', recordTitle: 'Record r1', recordArtist: 'Artist', coverImageUrl: null, super_genre: 'House', position: 'A1', title: 'First', trackIndex: 1, durationSeconds: null },
+        { recordId: 'r1', recordTitle: 'Record r1', recordArtist: 'Artist', coverImageUrl: null, super_genre: 'House', position: 'B1', title: 'Second', trackIndex: 3, durationSeconds: 392 },
       ]);
     });
 
@@ -596,6 +608,14 @@ describe('TrackMatchingService', () => {
   describe('vinyl result helpers', () => {
     const file = local('1', 'Track A', 'Artist');
     const recordA = vinylRecord('a', 'Artist', [{ position: 'A1', title: 'Track A' }, { position: 'A2', title: 'Something Else' }]);
+
+    it('matchVinylTracks passes the vinyl track length to the engine (MAK-242)', () => {
+      const short = { ...local('short', 'Track A', 'Artist'), duration_seconds: 200 };
+      const long = { ...local('long', 'Track A', 'Artist'), duration_seconds: 392 };
+      const record = vinylRecord('c', 'Artist', [{ position: 'A1', title: 'Track A', duration: '6:32' }]);
+      const [result] = matchVinylTracks(flattenVinylRecords([record as never]), [short, long]);
+      expect(result.matchedLocalTrack?.id).toBe('long');
+    });
 
     it('matchVinylTracks gives the same result as matching against every local track', () => {
       const files = [local('x', 'Track A', 'Someone Else'), file, local('y', 'Track A (Dub)', 'Artist')];

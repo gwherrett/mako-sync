@@ -7,7 +7,12 @@ import {
   type SourceFilter,
   type TrackSource,
 } from '@/services/reviewQueue.service';
-import type { LocalTrack } from '@/services/trackMatchingEngine';
+import {
+  formatLength,
+  lengthsMismatch,
+  spotifyLengthSeconds,
+  type LocalTrack,
+} from '@/services/trackMatchingEngine';
 
 export const SOURCE_LABEL: Record<TrackSource, string> = { spotify: 'Spotify', vinyl: 'Vinyl' };
 
@@ -51,6 +56,20 @@ export function queueRowDisplay(row: QueueRow): QueueRowDisplay {
     coverImageUrl,
     preferredArtist: recordArtist,
   };
+}
+
+/** A queue row's track length in seconds, or null when its source has none (MAK-242). */
+export function queueRowLength(row: QueueRow): number | null {
+  return row.source === 'spotify' ? spotifyLengthSeconds(row.spotifyTrack) : row.vinylTrack.durationSeconds ?? null;
+}
+
+/**
+ * The warning on a candidate file whose length is far from the track's, such as
+ * "Track 7:12, file 3:30", or null when the lengths are close or either is missing.
+ */
+export function lengthMismatchWarning(trackLength: number | null, fileLength: number | null | undefined): string | null {
+  if (!lengthsMismatch(trackLength, fileLength)) return null;
+  return `Track ${formatLength(trackLength)}, file ${formatLength(fileLength)}`;
 }
 
 /** A key for a queue row's track that is unique across sources. */

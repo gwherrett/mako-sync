@@ -19,7 +19,14 @@ import {
   mixWords,
   mixSimilarity,
   findMissingTracksPure,
+  formatLength,
+  lengthDifference,
+  lengthsAgree,
+  lengthsMismatch,
+  spotifyLengthSeconds,
   FUZZY_MATCH_THRESHOLD,
+  LENGTH_AGREES_SECONDS,
+  LENGTH_MISMATCH_SECONDS,
   type LocalTrack,
   type SpotifyTrack,
 } from '../trackMatchingEngine';
@@ -666,5 +673,124 @@ describe('trackMatchingEngine – findMissingTracksPure()', () => {
     const missing = results.find(r => r.spotifyTrack.id === 'sp2');
     expect(found?.matched).toBe(true);
     expect(missing?.matched).toBe(false);
+  });
+});
+
+// ─── Track length (MAK-242) ──────────────────────────────────────────────────
+
+describe('trackMatchingEngine – length helpers (MAK-242)', () => {
+  it('gives the difference in seconds, or null when either length is missing or 0', () => {
+    expect(lengthDifference(432, 210)).toBe(222);
+    expect(lengthDifference(210, 432)).toBe(222);
+    expect(lengthDifference(null, 210)).toBeNull();
+    expect(lengthDifference(210, undefined)).toBeNull();
+    expect(lengthDifference(0, 210)).toBeNull();
+  });
+
+  it('agrees within LENGTH_AGREES_SECONDS, inclusive', () => {
+    expect(lengthsAgree(300, 300 + LENGTH_AGREES_SECONDS)).toBe(true);
+    expect(lengthsAgree(300, 300 + LENGTH_AGREES_SECONDS + 0.1)).toBe(false);
+    expect(lengthsAgree(null, 300)).toBe(false);
+  });
+
+  it('mismatches past LENGTH_MISMATCH_SECONDS, and never when a length is missing', () => {
+    expect(lengthsMismatch(300, 300 + LENGTH_MISMATCH_SECONDS)).toBe(false);
+    expect(lengthsMismatch(300, 300 + LENGTH_MISMATCH_SECONDS + 1)).toBe(true);
+    expect(lengthsMismatch(300, null)).toBe(false);
+  });
+
+  it('formats a length as m:ss, or h:mm:ss from an hour', () => {
+    expect(formatLength(432)).toBe('7:12');
+    expect(formatLength(65.6)).toBe('1:06');
+    expect(formatLength(3725)).toBe('1:02:05');
+    expect(formatLength(null)).toBeNull();
+    expect(formatLength(0)).toBeNull();
+  });
+
+  it('reads a Spotify length from milliseconds', () => {
+    expect(spotifyLengthSeconds({ duration_ms: 432_000 })).toBe(432);
+    expect(spotifyLengthSeconds({ duration_ms: null })).toBeNull();
+    expect(spotifyLengthSeconds({})).toBeNull();
+  });
+});
+
+describe('trackMatchingEngine – length chooses between candidate files (MAK-242)', () => {
+  const artist = 'New Order';
+
+  it('Tier 1: picks the same-title file whose length agrees, over one loaded first', () => {
+    const short = makeLocal({ id: 'short', title: 'Blue Monday', artist, duration_seconds: 241 });
+    const long = makeLocal({ id: 'long', title: 'Blue Monday', artist, duration_seconds: 449 });
+    const index = buildLocalIndex([short, long]);
+
+    expect(matchAgainstIndex({ title: 'Blue Monday', artist, duration_seconds: 448 }, index))
+      .toMatchObject({ tier: 1, matchedLocalTrack: long });
+    // No length on the track: input order, as before.
+    expect(matchAgainstIndex({ title: 'Blue Monday', artist }, index).matchedLocalTrack).toBe(short);
+  });
+
+  it('Tier 2: an Extended Mix finds the long file even when the tags name no mix', () => {
+    const radio = makeLocal({ id: 'radio', title: 'Blue Monday', artist, duration_seconds: 241 });
+    const club = makeLocal({ id: 'club', title: 'Blue Monday (Club Mix)', artist, duration_seconds: 449 });
+    const index = buildLocalIndex([radio, club]);
+
+    const withLength = matchAgainstIndex({ title: 'Blue Monday (Extended Mix)', artist, duration_seconds: 450 }, index);
+    expect(withLength).toMatchObject({ tier: 2, matchedLocalTrack: club });
+    expect(withLength.coreTitleMatches?.map(t => t.id)).toEqual(['club', 'radio']);
+
+    // Without a length the original still comes first (MAK-241).
+    const withoutLength = matchAgainstIndex({ title: 'Blue Monday (Extended Mix)', artist }, index);
+    expect(withoutLength.matchedLocalTrack).toBe(radio);
+  });
+
+  it('Tier 2: length outranks a closer mix name', () => {
+    const dub = makeLocal({ id: 'dub', title: 'Gunman (Gun Groove Dub)', artist, duration_seconds: 300 });
+    const club = makeLocal({ id: 'club', title: 'Gunman (Club Mix)', artist, duration_seconds: 412 });
+    const index = buildLocalIndex([dub, club]);
+
+    const result = matchAgainstIndex({ title: 'Gunman (Gun Groove Mix)', artist, duration_seconds: 410 }, index);
+    expect(result.coreTitleMatches?.map(t => t.id)).toEqual(['club', 'dub']);
+  });
+
+  it('Tier 2: a file with no length ranks as before, behind one whose length agrees', () => {
+    const unknown = makeLocal({ id: 'unknown', title: 'Gunman', artist, duration_seconds: null });
+    const agrees = makeLocal({ id: 'agrees', title: 'Gunman (Club Mix)', artist, duration_seconds: 412 });
+    const index = buildLocalIndex([unknown, agrees]);
+
+    expect(matchAgainstIndex({ title: 'Gunman (Dub)', artist, duration_seconds: 410 }, index).matchedLocalTrack).toBe(agrees);
+  });
+
+  it('Tier 2b: picks the cross-compare file whose length agrees', () => {
+    // The track's full title equals each file's core title: no Tier 1 or Tier 2 key is shared.
+    const first = makeLocal({ id: 'first', title: 'Zombie Herd Mix (Original Mix)', artist, duration_seconds: 200 });
+    const second = makeLocal({ id: 'second', title: 'Zombie Herd Mix (Extended)', artist, duration_seconds: 380 });
+    const index = buildLocalIndex([first, second]);
+    const track = { title: 'Zombie (Herd Mix)', artist };
+
+    expect(matchAgainstIndex(track, index)).toMatchObject({ tier: 2, matchedLocalTrack: first });
+    expect(matchAgainstIndex({ ...track, duration_seconds: 381 }, index)).toMatchObject({ tier: 2, matchedLocalTrack: second });
+  });
+
+  it('Tier 3: picks the fuzzy file whose length agrees, with its own similarity', () => {
+    const first = makeLocal({ id: 'first', title: 'Bar A Thyme', artist, duration_seconds: 200 });
+    const second = makeLocal({ id: 'second', title: 'Bar A Thymm', artist, duration_seconds: 380 });
+    const index = buildLocalIndex([first, second]);
+
+    expect(matchAgainstIndex({ title: 'Bar A Thym', artist }, index).matchedLocalTrack).toBe(first);
+    const result = matchAgainstIndex({ title: 'Bar A Thym', artist, duration_seconds: 382 }, index);
+    expect(result).toMatchObject({ tier: 3, matchedLocalTrack: second, normalizedLocalTitle: 'bar a thymm' });
+    expect(result.similarity).toBeCloseTo(calculateSimilarity('bar a thymm', 'bar a thym'));
+  });
+
+  it('never unmatches a track: lengths far apart still match, and the flag is left to Review', () => {
+    const file = makeLocal({ id: 'file', title: 'Blue Monday', artist, duration_seconds: 241 });
+    const result = matchAgainstIndex({ title: 'Blue Monday', artist, duration_seconds: 449 }, buildLocalIndex([file]));
+    expect(result).toMatchObject({ matched: true, tier: 1, matchedLocalTrack: file });
+  });
+
+  it('matchTrack uses the Spotify length', () => {
+    const short = makeLocal({ id: 'short', title: 'Blue Monday', artist, duration_seconds: 241 });
+    const long = makeLocal({ id: 'long', title: 'Blue Monday', artist, duration_seconds: 449 });
+    const spotify = makeSpotify({ id: 'sp1', title: 'Blue Monday', artist, duration_ms: 449_200 });
+    expect(matchTrack(spotify, buildLocalIndex([short, long])).matchedLocalTrack).toBe(long);
   });
 });

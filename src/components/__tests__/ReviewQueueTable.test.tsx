@@ -12,10 +12,12 @@ import {
   countBySource,
   getRowActions,
   getTierBadge,
+  lengthMismatchWarning,
   localTrackTitle,
   parseSourceFilter,
   queueRowDisplay,
   queueRowKey,
+  queueRowLength,
   recordTracksToReview,
   searchLocalTracks,
   sourceBreakdown,
@@ -582,5 +584,48 @@ describe('Not wanted and Choose mixes on vinyl rows', () => {
     it('renders nothing when no track is not wanted', () => {
       expect(render(true, [])).toBe('');
     });
+  });
+});
+
+describe('track length in Review (MAK-242)', () => {
+  const longSpotify = { ...spotify('s9', 'Blue Monday (Extended Mix)', 'New Order'), duration_ms: 449_000 };
+  const shortFile = { ...local('m9', 'Blue Monday', 'New Order'), duration_seconds: 241 };
+  const closeFile = { ...local('m10', 'Blue Monday (Club Mix)', 'New Order'), duration_seconds: 452 };
+  const item = (candidate: LocalTrack): ReviewItem => ({
+    source: 'spotify', spotifyTrack: longSpotify, candidate, tier: 2, rejectedMp3Ids: [],
+  });
+
+  it('reads a row\'s length from Spotify or from the vinyl tracklist', () => {
+    expect(queueRowLength(item(shortFile))).toBe(449);
+    expect(queueRowLength({ ...coreTitleItem })).toBeNull();
+    const vinylRow: ReviewItem = { source: 'vinyl', vinylTrack: { ...vinyl(1, 'Rain'), durationSeconds: 392 }, candidate: null, tier: null, rejectedMp3Ids: [] };
+    expect(queueRowLength(vinylRow)).toBe(392);
+    expect(queueRowLength({ ...vinylRow, vinylTrack: vinyl(1, 'Rain') })).toBeNull();
+  });
+
+  it('warns only when both lengths are known and far apart', () => {
+    expect(lengthMismatchWarning(449, 241)).toBe('Track 7:29, file 4:01');
+    expect(lengthMismatchWarning(449, 452)).toBeNull();
+    expect(lengthMismatchWarning(null, 241)).toBeNull();
+    expect(lengthMismatchWarning(449, null)).toBeNull();
+  });
+
+  it('shows both lengths and flags a candidate whose length is far off', () => {
+    const row = renderRows([item(shortFile)])['2'];
+    expect(row).toContain('7:29');
+    expect(row).toContain('4:01');
+    expect(row).toContain('data-length-mismatch');
+    expect(row).toContain('Length differs: Track 7:29, file 4:01');
+  });
+
+  it('shows the lengths without a flag when they agree', () => {
+    const row = renderRows([item(closeFile)])['2'];
+    expect(row).toContain('7:32');
+    expect(row).not.toContain('data-length-mismatch');
+  });
+
+  it('shows no length and no flag when neither side has one', () => {
+    const row = renderRows([coreTitleItem])['2'];
+    expect(row).not.toContain('data-length');
   });
 });

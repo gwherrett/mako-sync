@@ -12,7 +12,7 @@ import {
 } from './trackMatchingEngine';
 import type { PhysicalMediaRecord } from '@/types/discogs';
 import { applySuperGenreFilter } from '@/types/genreMapping';
-import { isVinylTrack } from '@/utils/vinylTracklist';
+import { isVinylTrack, parseTrackLength } from '@/utils/vinylTracklist';
 
 // Supabase caps every response at 1000 rows, whatever .limit() asks for.
 const PAGE_SIZE = 1000;
@@ -94,6 +94,8 @@ export interface VinylFlatTrack {
   title: string;
   /** The entry's index in the record's saved tracklist, counted before headings are skipped. */
   trackIndex: number;
+  /** The track's length from Discogs, or null when the tracklist has none (MAK-242, MAK-243). */
+  durationSeconds?: number | null;
 }
 
 /** Filters on the record a vinyl track is on. */
@@ -135,6 +137,7 @@ export function flattenVinylRecords(records: PhysicalMediaRecord[]): VinylFlatTr
         position: track.position,
         title: track.title,
         trackIndex,
+        durationSeconds: parseTrackLength(track.duration),
       });
     });
   }
@@ -153,7 +156,10 @@ export function matchVinylTracks(vinylTracks: VinylFlatTrack[], localTracks: Loc
   const artists = new Set(vinylTracks.map(t => normalizeArtist(t.recordArtist)));
   const localIndex = buildLocalIndex(localTracks.filter(track => artists.has(artistKey(track))));
   return vinylTracks.map(vinylTrack => ({
-    ...matchAgainstIndex({ title: vinylTrack.title, artist: vinylTrack.recordArtist }, localIndex),
+    ...matchAgainstIndex(
+      { title: vinylTrack.title, artist: vinylTrack.recordArtist, duration_seconds: vinylTrack.durationSeconds },
+      localIndex
+    ),
     vinylTrack,
   }));
 }
@@ -197,7 +203,7 @@ export class TrackMatchingService {
       (from, to) =>
         supabase
           .from('local_mp3s')
-          .select('id, title, artist, primary_artist, album, genre, file_path')
+          .select('id, title, artist, primary_artist, album, genre, file_path, duration_seconds')
           .eq('user_id', userId)
           .order('id')
           .range(from, to)
@@ -219,7 +225,7 @@ export class TrackMatchingService {
     const buildQuery = () => {
       let query = supabase
         .from('spotify_liked')
-        .select('id, spotify_id, title, artist, primary_artist, album, genre, super_genre, super_genre_manual_override')
+        .select('id, spotify_id, title, artist, primary_artist, album, genre, super_genre, super_genre_manual_override, duration_ms')
         .eq('user_id', userId);
 
       // Apply cascading filters

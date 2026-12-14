@@ -112,6 +112,40 @@ describe('ManualMatchService', () => {
       expect(review.autoConfirmed[0].trackMatchId).toBe('tm3');
     });
 
+    describe('when lengths change the engine\'s pick between files with the same title (MAK-242)', () => {
+      // Auto-confirm saved l1 before Spotify lengths existed. With the like's length, the engine
+      // now prefers l1b, the same-title file whose length agrees.
+      const library = {
+        local_mp3s: [
+          { ...local('l1', 'Track One', 'Artist A'), duration_seconds: 241 },
+          { ...local('l1b', 'Track One', 'Artist A'), duration_seconds: 449 },
+        ],
+        spotify_liked: [{ ...spotify('s1', 'Track One', 'Artist A'), duration_ms: 449_000 }],
+      };
+
+      it('keeps listing the file auto-confirm saved', async () => {
+        mockSupabase({
+          ...library,
+          track_matches: [
+            decision('tm1', 's1', 'l1', true, { match_method: 'tier1_exact', source: 'engine', reviewed_at: null }),
+          ],
+        });
+
+        const review = await ManualMatchService.getCandidatesForReview('user-1');
+
+        expect(summarise(review)).toEqual({ autoConfirmed: ['s1→l1'], toReview: [], confirmedMissing: [] });
+        expect(review.autoConfirmed[0].trackMatchId).toBe('tm1');
+      });
+
+      it('still leaves a person\'s own pick of that file out of autoConfirmed', async () => {
+        mockSupabase({ ...library, track_matches: [decision('tm1', 's1', 'l1', true)] });
+
+        const review = await ManualMatchService.getCandidatesForReview('user-1');
+
+        expect(summarise(review)).toEqual({ autoConfirmed: [], toReview: [], confirmedMissing: [] });
+      });
+    });
+
     it('does not suggest a rejected pair again', async () => {
       mockSupabase({
         ...LIBRARY,

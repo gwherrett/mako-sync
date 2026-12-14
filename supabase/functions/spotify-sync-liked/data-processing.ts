@@ -62,6 +62,8 @@ export function processSongsData(allTracks: SpotifyTrack[], userId: string, sync
       album: item.track.album.name,
       year: item.track.album.release_date ? new Date(item.track.album.release_date).getFullYear() : null,
       added_at: item.added_at,
+      // Matching uses it to choose between local files with the same title (MAK-242)
+      duration_ms: item.track.duration_ms ?? null,
       genre: primaryGenre,
       super_genre: superGenre,
       danceability: null,
