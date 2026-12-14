@@ -1,10 +1,9 @@
-import { TIER_MATCH_METHOD, type MatchMethod, type ReviewItem } from '@/services/manualMatch.service';
+import type { ReviewItem } from '@/services/manualMatch.service';
 import {
   queueTrackKey,
   queueTrackRef,
-  type QueueAutoConfirmed,
-  type QueueConfirmedMissing,
   type QueueReviewItem,
+  type QueueRow,
   type SourceFilter,
   type TrackSource,
 } from '@/services/reviewQueue.service';
@@ -26,8 +25,6 @@ export const SOURCE_FILTER_OPTIONS: { value: SourceFilter; label: string }[] = [
 export function parseSourceFilter(value: string | null): SourceFilter {
   return value === 'spotify' || value === 'vinyl' ? value : 'all';
 }
-
-type QueueRow = QueueReviewItem | QueueAutoConfirmed | QueueConfirmedMissing;
 
 /** How a queue row names its track, whichever source it comes from. */
 export interface QueueRowDisplay {
@@ -61,6 +58,27 @@ export function queueRowKey(row: QueueRow): string {
   return queueTrackKey(queueTrackRef(row));
 }
 
+/**
+ * The other source a row's song is also in, or null (MAK-226). Built from the pairs the loaded
+ * queue holds, so a row is marked only when its copy in the other source is loaded too.
+ */
+export type AlsoOn = (row: QueueRow) => TrackSource | null;
+
+export function alsoOnFrom(pairs: ReadonlyMap<string, readonly { source: TrackSource }[]>): AlsoOn {
+  return row => pairs.get(queueRowKey(row))?.[0]?.source ?? null;
+}
+
+/** The marker on a row whose song is also in the other source. */
+export function alsoOnLabel(source: TrackSource): string {
+  return source === 'vinyl' ? 'Also on vinyl' : 'Also on Spotify';
+}
+
+/** The toast button that applies a decision to the other source's copies of the song. */
+export function applyToCopiesLabel(source: TrackSource, count: number): string {
+  const name = source === 'vinyl' ? 'vinyl' : 'Spotify';
+  return count === 1 ? `Apply to ${name} copy` : `Apply to ${count} ${name} copies`;
+}
+
 /** How many rows come from each source. */
 export function countBySource(rows: { source: TrackSource }[]): Record<TrackSource, number> {
   const counts: Record<TrackSource, number> = { spotify: 0, vinyl: 0 };
@@ -76,6 +94,33 @@ export function sourceBreakdown(counts: Record<TrackSource, number>, sources: Tr
   if (sources.length < 2) return null;
   return sources.map(source => `${counts[source]} ${SOURCE_LABEL[source]}`).join(' · ');
 }
+
+/** A vinyl row of the review queue. */
+export type VinylQueueReviewItem = Extract<QueueReviewItem, { source: 'vinyl' }>;
+
+/**
+ * The tracks of one record still in the review queue, in tracklist order (MAK-240). The queue's
+ * filters apply to a whole record (supergenre, style) or to its record artist, so a loaded queue
+ * holds every one of a record's tracks that still needs a decision.
+ */
+export function recordTracksToReview(items: QueueReviewItem[], recordId: string): VinylQueueReviewItem[] {
+  return items
+    .filter((item): item is VinylQueueReviewItem => item.source === 'vinyl' && item.vinylTrack.recordId === recordId)
+    .sort((a, b) => a.vinylTrack.trackIndex - b.vinylTrack.trackIndex);
+}
+
+/** How many tracks of each record are still in the review queue, by record id. */
+export function toReviewCountByRecord(items: QueueReviewItem[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    if (item.source !== 'vinyl') continue;
+    counts.set(item.vinylTrack.recordId, (counts.get(item.vinylTrack.recordId) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** The fewest tracks a record needs in the queue for Choose mixes to be offered. */
+export const CHOOSE_MIXES_MIN_TRACKS = 2;
 
 /** What a person can do on a review queue row. */
 export type RowAction = 'confirm' | 'reject' | 'pick' | 'confirmMissing';
@@ -125,10 +170,6 @@ export function splitByCandidate<T extends Pick<ReviewItem, 'candidate'>>(
   return { potentialMatches, noCandidate };
 }
 
-/** The `match_method` to record for a row's engine suggestion. */
-export function candidateMatchMethod(item: Pick<ReviewItem, 'tier'>): MatchMethod {
-  return item.tier ? TIER_MATCH_METHOD[item.tier] : 'manual';
-}
 
 /**
  * The name a local file is shown by: its title tag. A file with no title tag falls back to its

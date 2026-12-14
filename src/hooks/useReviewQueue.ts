@@ -23,6 +23,7 @@ import {
   sourcesFor,
   type QueueConfirmedMissing,
   type QueueDecisionRef,
+  type QueueNotWanted,
   type QueueReviewItem,
   type QueueTrackRef,
   type ReviewQueue,
@@ -52,6 +53,11 @@ export interface QueueRejectCandidateVariables {
 export interface QueueConfirmMissingVariables {
   track: QueueTrackRef;
   options?: ConfirmMissingOptions;
+}
+
+export interface QueueMarkNotWantedVariables {
+  /** Vinyl rows to mark not wanted. Spotify rows can't be (MAK-239). */
+  rows: Extract<QueueReviewItem, { source: 'vinyl' }>[];
 }
 
 /** Every combined queue a user has loaded shares this prefix. */
@@ -93,6 +99,35 @@ export function createReviewQueueMutations({
     alsoInvalidate: [vinylRecordReviewBaseKey(userId)],
   });
 
+  const baseKey = reviewQueueBaseKey(userId);
+
+  // Marked rows leave the queue and join Not wanted straight away. The refetch then reconciles.
+  const markedNotWanted = (ids: string[], { rows }: QueueMarkNotWantedVariables) => {
+    const keys = new Set(rows.map(row => queueTrackKey(queueTrackRef(row))));
+    const reviewedAt = new Date().toISOString();
+    const added: QueueNotWanted[] = rows.map((row, i) => ({
+      source: 'vinyl',
+      vinylTrack: row.vinylTrack,
+      trackMatchId: ids[i],
+      reviewedAt,
+    }));
+    queryClient.setQueriesData<ReviewQueue>({ queryKey: baseKey }, queue =>
+      queue && {
+        ...queue,
+        toReview: queue.toReview.filter(item => !keys.has(queueTrackKey(queueTrackRef(item)))),
+        notWanted: [...(queue.notWanted ?? []), ...added],
+      }
+    );
+    invalidate();
+  };
+
+  // An undone not-wanted row leaves that list straight away, as a confirmed-missing row does.
+  const undoneNotWanted = (trackMatchId: string) => {
+    queryClient.setQueriesData<ReviewQueue>({ queryKey: baseKey }, queue =>
+      queue && { ...queue, notWanted: (queue.notWanted ?? []).filter(row => row.trackMatchId !== trackMatchId) }
+    );
+  };
+
   const isTrack = (track: QueueTrackRef) => {
     const key = queueTrackKey(track);
     return (item: QueueReviewItem) => queueTrackKey(queueTrackRef(item)) === key;
@@ -131,10 +166,18 @@ export function createReviewQueueMutations({
         }),
       onError: failWith('Could not confirm missing'),
     },
+    markNotWanted: {
+      mutationFn: ({ rows }: QueueMarkNotWantedVariables) =>
+        ReviewQueueService.markNotWanted(rows.map(row => row.vinylTrack)),
+      onSuccess: markedNotWanted,
+      onError: failWith('Could not mark not wanted'),
+    },
     undoDecision: {
       mutationFn: (decision: QueueDecisionRef) => ReviewQueueService.undoDecision(decision),
-      onSuccess: (_result: void, { source, trackMatchId }: QueueDecisionRef) =>
-        undone(item => item.source === source && item.trackMatchId === trackMatchId),
+      onSuccess: (_result: void, { source, trackMatchId }: QueueDecisionRef) => {
+        if (source === 'vinyl') undoneNotWanted(trackMatchId);
+        undone(item => item.source === source && item.trackMatchId === trackMatchId);
+      },
       onError: failWith('Could not undo decision'),
     },
     unlikeTrack: {
@@ -173,6 +216,7 @@ export function useReviewQueue(filters: ReviewQueueFilters | null) {
   const confirmMatch = useMutation(mutations.confirmMatch);
   const rejectCandidate = useMutation(mutations.rejectCandidate);
   const confirmTrueMissing = useMutation(mutations.confirmTrueMissing);
+  const markNotWanted = useMutation(mutations.markNotWanted);
   const undoDecision = useMutation(mutations.undoDecision);
   const unlikeTrack = useMutation(mutations.unlikeTrack);
 
@@ -194,6 +238,7 @@ export function useReviewQueue(filters: ReviewQueueFilters | null) {
     confirmMatch: confirmMatch.mutateAsync,
     rejectCandidate: rejectCandidate.mutateAsync,
     confirmTrueMissing: confirmTrueMissing.mutateAsync,
+    markNotWanted: markNotWanted.mutateAsync,
     undoDecision: undoDecision.mutateAsync,
     unlikeTrack: unlikeTrack.mutateAsync,
     updateSpotifyTrack,

@@ -214,7 +214,7 @@ describe('ManualMatchService', () => {
 
       const review = await ManualMatchService.getCandidatesForReview('user-1');
 
-      expect(review).toEqual({ autoConfirmed: [], toReview: [], confirmedMissing: [], localTracks: [] });
+      expect(review).toEqual({ autoConfirmed: [], toReview: [], confirmedMissing: [], notWanted: [], localTracks: [] });
       expect(calls.filter(call => call.table === 'track_matches')).toEqual([]);
     });
   });

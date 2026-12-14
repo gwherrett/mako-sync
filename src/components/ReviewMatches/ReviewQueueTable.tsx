@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, FolderSearch, X } from 'lucide-react';
+import { Check, FolderSearch, ListChecks, MinusCircle, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -8,7 +8,16 @@ import type { QueueReviewItem } from '@/services/reviewQueue.service';
 import type { LocalTrack } from '@/services/trackMatchingEngine';
 import { LocalTrackCombobox } from './LocalTrackCombobox';
 import { QueueTrackCell } from './QueueTrackCell';
-import { getRowActions, getTierBadge, localTrackTitle, queueRowDisplay, queueRowKey } from './reviewQueue.utils';
+import {
+  CHOOSE_MIXES_MIN_TRACKS,
+  getRowActions,
+  getTierBadge,
+  localTrackTitle,
+  queueRowDisplay,
+  queueRowKey,
+  type AlsoOn,
+  type VinylQueueReviewItem,
+} from './reviewQueue.utils';
 
 interface ReviewQueueTableProps {
   /** Rows from any source: Spotify likes and record tracks. */
@@ -23,6 +32,14 @@ interface ReviewQueueTableProps {
   onPick: (item: QueueReviewItem, localTrack: LocalTrack) => void;
   /** Record that the track has no local copy. */
   onConfirmMissing: (item: QueueReviewItem) => void;
+  /** The other source a row's song is also in. */
+  alsoOn?: AlsoOn;
+  /** Vinyl rows only: the person doesn't want the track locally. No button when left out. */
+  onNotWanted?: (item: VinylQueueReviewItem) => void;
+  /** Vinyl rows only: choose which of the record's tracks to keep. */
+  onChooseMixes?: (item: VinylQueueReviewItem) => void;
+  /** Tracks still in the queue per record id. Choose mixes shows when a record has two or more. */
+  toReviewByRecord?: ReadonlyMap<string, number>;
 }
 
 /** One row per track that needs a decision. Every action saves straight away. */
@@ -33,6 +50,10 @@ export function ReviewQueueTable({
   onConfirm,
   onPick,
   onConfirmMissing,
+  alsoOn = () => null,
+  onNotWanted,
+  onChooseMixes,
+  toReviewByRecord,
 }: ReviewQueueTableProps) {
   return (
     <Table>
@@ -53,6 +74,7 @@ export function ReviewQueueTable({
           const isPending = pendingKeys.has(key);
           // The picker never offers the candidate being rejected, or files rejected before.
           const excludeIds = candidate ? [...item.rejectedMp3Ids, candidate.id] : item.rejectedMp3Ids;
+          const recordTracks = item.source === 'vinyl' ? toReviewByRecord?.get(item.vinylTrack.recordId) ?? 0 : 0;
 
           return (
             <TableRow
@@ -62,7 +84,19 @@ export function ReviewQueueTable({
               className={cn(isPending && 'opacity-60')}
             >
               <TableCell className="align-top">
-                <QueueTrackCell row={item} />
+                <QueueTrackCell row={item} alsoOn={alsoOn(item)} />
+                {item.source === 'vinyl' && onChooseMixes && recordTracks >= CHOOSE_MIXES_MIN_TRACKS && (
+                  <Button
+                    size="sm"
+                    variant="link"
+                    className="mt-1 h-auto gap-1 p-0 text-xs"
+                    disabled={isPending}
+                    onClick={() => onChooseMixes(item)}
+                  >
+                    <ListChecks className="h-3.5 w-3.5" />
+                    Choose mixes ({recordTracks} to review on this record)
+                  </Button>
+                )}
               </TableCell>
               <TableCell className="align-top">
                 <Badge variant="outline" className={cn('whitespace-nowrap', badge.className)}>
@@ -113,6 +147,18 @@ export function ReviewQueueTable({
                   <Button size="sm" variant="ghost" disabled={isPending} onClick={() => onConfirmMissing(item)}>
                     Confirm Missing
                   </Button>
+                  {item.source === 'vinyl' && onNotWanted && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={isPending}
+                      onClick={() => onNotWanted(item)}
+                      title="You don't want this track locally. It won't be listed as missing."
+                    >
+                      <MinusCircle className="mr-1.5 h-4 w-4" />
+                      Not wanted
+                    </Button>
+                  )}
                 </div>
               </TableCell>
             </TableRow>

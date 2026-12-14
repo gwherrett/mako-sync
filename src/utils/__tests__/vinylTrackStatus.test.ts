@@ -55,6 +55,34 @@ describe('trackReviewStatus', () => {
   it('leaves an unreviewed suggestion row in review', () => {
     expect(trackReviewStatus(TIER2, [decision('d1', 'l2', null)])).toMatchObject({ status: 'review', candidate: L2 });
   });
+
+  describe('after a reject, the next file with the same core title (MAK-241)', () => {
+    const L3 = local('l3', 'Track Two (Club Mix)');
+    const TIER2_SAME_CORE: EngineVerdict = { ...TIER2, coreTitleMatches: [L2, L3] };
+
+    it('suggests the next file', () => {
+      expect(trackReviewStatus(TIER2_SAME_CORE, [decision('d1', 'l2', false)])).toEqual({
+        status: 'review', candidate: L3, tier: 2, rejectedMp3Ids: ['l2'],
+      });
+    });
+
+    it('suggests none once every file is rejected', () => {
+      expect(trackReviewStatus(TIER2_SAME_CORE, [decision('d1', 'l2', false), decision('d2', 'l3', false)])).toEqual({
+        status: 'review', candidate: null, tier: null, rejectedMp3Ids: ['l2', 'l3'],
+      });
+    });
+
+    it('suggests a same-core file as Tier 2 when a Tier 1 file is rejected', () => {
+      const tier1: EngineVerdict = { ...TIER1, coreTitleMatches: [L1, L3] };
+      expect(trackReviewStatus(tier1, [decision('d1', 'l1', false)])).toEqual({
+        status: 'review', candidate: L3, tier: 2, rejectedMp3Ids: ['l1'],
+      });
+    });
+
+    it('keeps the engine file while it is not rejected', () => {
+      expect(trackReviewStatus(TIER2_SAME_CORE, [decision('d1', 'l3', false)])).toMatchObject({ candidate: L2, tier: 2 });
+    });
+  });
 });
 
 describe('vinylTrackDisplay and summarizeRecordReview', () => {
@@ -70,18 +98,23 @@ describe('vinylTrackDisplay and summarizeRecordReview', () => {
     {
       vinylTrack: { trackIndex: 5 } as VinylTrackReview['vinylTrack'],
       review: trackReviewStatus(NONE, [decision('d2', 'l9', true)]), // a hand-picked file the engine didn't suggest
+    },
+    {
+      vinylTrack: { trackIndex: 6 } as VinylTrackReview['vinylTrack'],
+      // Not wanted (MAK-239) beats a core-title candidate.
+      review: trackReviewStatus(TIER2, [{ ...decision('d3', null, true), not_wanted: true }]),
     }
   );
 
   it('counts confirmed and exact matches as found, undecided tracks as to review, and confirmed missing as missing', () => {
     expect(reviews.map(r => vinylTrackDisplay(r.review))).toEqual([
-      'found', 'toReview', 'toReview', 'toReview', 'missing', 'found',
+      'found', 'toReview', 'toReview', 'toReview', 'missing', 'found', 'notWanted',
     ]);
   });
 
   it('counts each state', () => {
-    expect(summarizeRecordReview(reviews)).toEqual({ found: 2, toReview: 3, missing: 1 });
-    expect(summarizeRecordReview([])).toEqual({ found: 0, toReview: 0, missing: 0 });
+    expect(summarizeRecordReview(reviews)).toEqual({ found: 2, toReview: 3, missing: 1, notWanted: 1 });
+    expect(summarizeRecordReview([])).toEqual({ found: 0, toReview: 0, missing: 0, notWanted: 0 });
   });
 
   it('links to Review Matches with the Vinyl source', () => {
@@ -108,6 +141,8 @@ describe('vinylTrackTooltip', () => {
 
   it('shows confirmed missing, with notes', () => {
     expect(vinylTrackTooltip(trackReviewStatus(NONE, [decision('d1', null, true)]), localById)).toBe('Confirmed missing');
+    expect(vinylTrackTooltip(trackReviewStatus(NONE, [{ ...decision('d1', null, true), not_wanted: true }]), localById))
+      .toBe('Not wanted');
     expect(vinylTrackTooltip(trackReviewStatus(NONE, [decision('d1', null, true, 'white label')]), localById))
       .toBe('Confirmed missing: white label');
   });

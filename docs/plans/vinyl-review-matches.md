@@ -1,6 +1,6 @@
 # Vinyl Review Matches: one gap list across Spotify and vinyl
 
-**Status:** Done. Every phase in [Phases](#phases) has landed, MAK-218 through MAK-227 (MAK-237 also moved the Vinyl tab beside Spotify). Review Matches is one review flow for Spotify likes and the tracks on your records, with a Source filter, and the read-only Vinyl Gaps view is gone. "Current state" below describes the codebase before this project.
+**Status:** Done. Every phase in [Phases](#phases) has landed, MAK-218 through MAK-227, then the mix work in MAK-239 to MAK-241 (MAK-237 also moved the Vinyl tab beside Spotify). Review Matches is one review flow for Spotify likes and the tracks on your records, with a Source filter, and the read-only Vinyl Gaps view is gone. "Current state" below describes the codebase before this project.
 **Linear project:** [Vinyl Review Matches](https://linear.app/mako-sync/project/vinyl-review-matches-1420291bdc7f)
 **Builds on:** [Manual Match Review](manual-match-review.md), which built the Spotify review flow and the `track_matches` table this plan mirrors.
 
@@ -116,6 +116,16 @@ Sketch for MAK-221:
 - The two sources have different lifecycles. Unliking a Spotify track deletes its decisions (cascade from `spotify_liked`), but the record and its track stay.
 - A pair that isn't spotted (a "feat." credit, a spelling difference) only means you decide or push that song twice. It never hides a gap.
 
+### 6. A vinyl track can be Not wanted
+
+**Chosen** (added 2026-12-12, after the first vinyl reviews): a third outcome for a vinyl track, next to matched and confirmed missing. A not-wanted track leaves the queue and is never in Confirmed Missing, the CSV export or the slskd push.
+
+- Stored as a confirmed row with no file and `not_wanted = true` in `vinyl_track_matches` (MAK-239). It takes the one-confirmed-row-per-track slot, so a track can't be both matched and not wanted. Undo deletes the row.
+- **Choose mixes** (MAK-240) decides a whole record at once: tick the mixes you want, and the rest of the record's tracks still to review are marked not wanted.
+- Spotify rows can't be not wanted: a liked song is one you want.
+
+**Why:** a 12″ is a bundle. It often holds 3 to 6 mixes of one song, and you want one or two. Before this, the only way out of the queue for a mix you didn't want was Confirm Missing, which put it on the download list. Example: 187 Lockdown, *Gunman*, where all four mixes share the core title `gunman` and were each offered the same local file.
+
 ---
 
 ## Phases
@@ -134,6 +144,9 @@ Each step keeps production working, as Review Matches UI 1–3 did. The combined
 | 3 UI | [MAK-226](https://linear.app/mako-sync/issue/MAK-226) | Songs that are in both sources (decision 5) |
 | 4 Tidy | [MAK-224](https://linear.app/mako-sync/issue/MAK-224) | The Vinyl tab's detail panel uses the saved decisions |
 | 4 Tidy | [MAK-227](https://linear.app/mako-sync/issue/MAK-227) | Remove the Vinyl Gaps view and the old vinyl gap code; update docs |
+| 5 Mixes | [MAK-239](https://linear.app/mako-sync/issue/MAK-239) | Mark a vinyl track Not wanted (decision 6) |
+| 5 Mixes | [MAK-240](https://linear.app/mako-sync/issue/MAK-240) | Choose mixes: decide a whole record in one step |
+| 5 Mixes | [MAK-241](https://linear.app/mako-sync/issue/MAK-241) | Engine: rank core-title files by mix name, and suggest the next one after a reject |
 
 ```
 MAK-218 ── MAK-221 ─┐

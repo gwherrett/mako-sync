@@ -6,7 +6,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { QueueAutoConfirmed } from '@/services/reviewQueue.service';
 import { QueueTrackCell } from './QueueTrackCell';
-import { localTrackTitle, queueRowKey } from './reviewQueue.utils';
+import { localTrackTitle, queueRowKey, type AlsoOn } from './reviewQueue.utils';
 
 interface AutoConfirmedSummaryProps {
   /** Rows from any source. */
@@ -17,10 +17,20 @@ interface AutoConfirmedSummaryProps {
   onOpenChange: (open: boolean) => void;
   limit: number;
   onShowMore: () => void;
+  /** The other source a row's song is also in. */
+  alsoOn?: AlsoOn;
 }
 
 /** Collapsed line for the exact matches the engine confirmed. Opens a read-only list. */
-export function AutoConfirmedSummary({ matches, breakdown, open, onOpenChange, limit, onShowMore }: AutoConfirmedSummaryProps) {
+export function AutoConfirmedSummary({
+  matches,
+  breakdown,
+  open,
+  onOpenChange,
+  limit,
+  onShowMore,
+  alsoOn = () => null,
+}: AutoConfirmedSummaryProps) {
   const count = matches.length;
 
   return (
@@ -56,7 +66,7 @@ export function AutoConfirmedSummary({ matches, breakdown, open, onOpenChange, l
                 {matches.slice(0, limit).map(match => (
                   <TableRow key={queueRowKey(match)} data-source={match.source}>
                     <TableCell className="align-top">
-                      <QueueTrackCell row={match} />
+                      <QueueTrackCell row={match} alsoOn={alsoOn(match)} />
                     </TableCell>
                     <TableCell className="align-top">
                       <div>{localTrackTitle(match.localTrack)}</div>
