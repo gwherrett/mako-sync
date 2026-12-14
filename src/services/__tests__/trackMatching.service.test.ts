@@ -2,9 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   TrackMatchingService,
   flattenVinylRecords,
-  groupVinylGaps,
   matchVinylTracks,
-  summarizeVinylMatches,
 } from '../trackMatching.service';
 import { buildLocalIndex, matchAgainstIndex, type LocalTrack, type SpotifyTrack } from '../trackMatchingEngine';
 import { supabase } from '@/integrations/supabase/client';
@@ -598,23 +596,6 @@ describe('TrackMatchingService', () => {
   describe('vinyl result helpers', () => {
     const file = local('1', 'Track A', 'Artist');
     const recordA = vinylRecord('a', 'Artist', [{ position: 'A1', title: 'Track A' }, { position: 'A2', title: 'Something Else' }]);
-    const recordB = vinylRecord('b', 'Artist', [{ position: 'A1', title: 'Track A' }]);
-
-    it('summarizeVinylMatches splits matched files from missing tracks', () => {
-      const results = matchVinylTracks(flattenVinylRecords([recordA as never]), [file]);
-      expect(summarizeVinylMatches(results)).toEqual({
-        matched: [file],
-        missing: [{ position: 'A2', title: 'Something Else' }],
-      });
-    });
-
-    it('groupVinylGaps keeps only records with a missing track', () => {
-      const records = [recordA, recordB] as never[];
-      const gaps = groupVinylGaps(records, matchVinylTracks(flattenVinylRecords(records), [file]));
-      expect(gaps).toHaveLength(1);
-      expect(gaps[0].record).toBe(recordA);
-      expect(gaps[0].missing).toEqual([{ position: 'A2', title: 'Something Else' }]);
-    });
 
     it('matchVinylTracks gives the same result as matching against every local track', () => {
       const files = [local('x', 'Track A', 'Someone Else'), file, local('y', 'Track A (Dub)', 'Artist')];

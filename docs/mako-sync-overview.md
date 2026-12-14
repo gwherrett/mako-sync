@@ -61,7 +61,7 @@ Connect your Spotify account and sync your liked songs. Each track is automatica
 **What you get:** A searchable, filterable list of your Spotify library with Supergenre assignments.
 
 ### Step 2: Local Files
-Scan your local MP3 folders to extract metadata (artist, title, album, BPM, key). Files are matched against your Spotify library using normalized text comparison.
+Scan your local MP3 folders to extract metadata (artist, title, album, BPM, key). Files are matched against your Spotify library and your vinyl records using normalized text comparison.
 
 **What you get:** A catalog of your local collection ready for gap analysis.
 
@@ -71,11 +71,13 @@ Some Spotify tracks lack genre data from Spotify's artist metadata. Use AI-power
 **What you get:** Complete genre coverage for accurate matching and organization.
 
 ### Step 4: Review Matches
-Compare your Spotify library against local files. Exact matches are confirmed for you. For the rest, confirm the suggested local file, pick another one, or confirm the track is missing. Each decision is saved, so the next review skips tracks you've already decided.
+Compare the tracks you want against your local files: your Spotify likes, and the tracks on the vinyl records in your Vinyl tab (from Discogs). Both are one list. Each row is badged **Spotify** or **Vinyl**, and the **Source** filter (All, Spotify, Vinyl) narrows the list to one. Exact matches are confirmed for you. For the rest, confirm the suggested local file, pick another one, or confirm the track is missing. Each decision is saved, so the next review skips tracks you've already decided. The Vinyl tab's record panel shows the same decisions.
 
-Tracks you confirm as missing are listed under **Confirmed Missing**, grouped by artist. Select artists to export them as CSV or push their tracks to slskd as searches, one search per track. You can also push one album as a single search. slskd doesn't download anything by itself: you open each search on slskd's Searches page and download the file you want. See [slskd Reference](reference/slskd.md#pushing-tracks).
+A song that is liked on Spotify and is also on one of your records is marked **Also on vinyl** or **Also on Spotify**. After you decide one copy, one click applies the same decision to the other. "Same song" means the same artist and the same full title, so a record's remix or 12″ mix stays its own track.
 
-**What you get:** A reviewed list of gaps, grouped by artist, with one-click push to slskd.
+Tracks you confirm as missing are listed under **Confirmed Missing**, grouped by artist. Select artists to export them as CSV or push their tracks to slskd as searches, one search per track. A song confirmed missing in both sources is exported and pushed once. You can also push one album or record as a single search. slskd doesn't download anything by itself: you open each search on slskd's Searches page and download the file you want. See [slskd Reference](reference/slskd.md#pushing-tracks).
+
+**What you get:** One reviewed list of gaps across Spotify and vinyl, grouped by artist, with one-click push to slskd.
 
 ### Step 5: Process Downloads
 After you download tracks in slskd, scan the downloads folder. Map genres and write the Supergenre to the Grouping (TIT1) tag, which is supported by all major DJ software and media players.

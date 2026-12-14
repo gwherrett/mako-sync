@@ -1,6 +1,7 @@
 # Manual Match Review: Architecture + UI Plan
 
 **Status:** Done. Phase 0 ([MAK-151](https://linear.app/mako-sync/issue/MAK-151)), Phase 0.5 ([MAK-152](https://linear.app/mako-sync/issue/MAK-152)) and Phase 1 ([MAK-153](https://linear.app/mako-sync/issue/MAK-153)) are done. Part 2 UI 1 ([MAK-180](https://linear.app/mako-sync/issue/MAK-180)) added the review queue, UI 2 ([MAK-181](https://linear.app/mako-sync/issue/MAK-181)) replaced the Missing Tracks tab with Review Matches, and UI 3 ([MAK-182](https://linear.app/mako-sync/issue/MAK-182)) deleted `MissingTracksAnalyzer.tsx`, `SyncAnalysis.tsx` and `TrackMatchingService.findMissingTracks()`. The file names below describe the codebase as it was when the plan was written.
+**Since then:** Review Matches covers vinyl as well. It is one gap list for Spotify likes and the tracks on your records, with a Source filter (All, Spotify, Vinyl) instead of the Spotify / Vinyl / Both toggle, and the read-only Vinyl Gaps view is gone. Vinyl decisions are saved in `vinyl_track_matches`. See [Vinyl Review Matches](vinyl-review-matches.md).
 **Linear project:** [Manual Match Review](https://linear.app/mako-sync/project/manual-match-review-67092b2d3c1b)
 
 ---
@@ -130,7 +131,7 @@ Fix `trackMatchingEngine.ts` so Tier 1 and Tier 2 (non-2b) branches of `matchTra
 ### Current State (verified)
 
 - **Dashboard tabs** — `src/pages/Index.tsx`: `Tabs` with 5 `TabsContent` blocks (vinyl/spotify/local/missing/downloads), URL-synced via `useSearchParams` (`?tab=`). The "missing" tab currently renders `MissingTracksAnalyzer`.
-- **`MissingTracksAnalyzer.tsx`** (874 lines) — cascading Supergenre→Genre→Artist filter `Select`s, single "Analyze Missing Tracks" button, results grouped artist→album as nested `div`s (not a `Table`), each artist card `Checkbox`-selectable, per-track hover `DropdownMenu` with "Edit SuperGenre" and "Unlike on Spotify." Bulk actions: CSV export, "Push to slskd" (search/download integration). Source toggle (spotify/vinyl/both) renders `VinylGapsView` as an alternate section. None of this is being thrown away — it needs to be preserved inside/alongside the new review flow, since it's downstream tooling for tracks that end up confirmed-missing.
+- **`MissingTracksAnalyzer.tsx`** (874 lines) — cascading Supergenre→Genre→Artist filter `Select`s, single "Analyze Missing Tracks" button, results grouped artist→album as nested `div`s (not a `Table`), each artist card `Checkbox`-selectable, per-track hover `DropdownMenu` with "Edit SuperGenre" and "Unlike on Spotify." Bulk actions: CSV export, "Push to slskd" (search/download integration). Source toggle (spotify/vinyl/both) renders the Vinyl Gaps view as an alternate section. None of this is being thrown away — it needs to be preserved inside/alongside the new review flow, since it's downstream tooling for tracks that end up confirmed-missing.
 - **Closest reusable precedent** — `src/components/NoGenreTracks/TrackLevelProcessor.tsx` (the only one of three NoGenreTracks processors actually wired into the app, via `GenreTools.tsx`). Key reusable piece: `GenreCombobox` — a `Popover` + `Command`/`CommandInput`/`CommandList`/`CommandGroup`/`CommandItem` searchable picker, opens on reject-click, commits immediately on select. All three NoGenreTracks variants commit per-item immediately (approve/reject call the service directly in the click handler) — there is no "submit batch" pattern anywhere in the app today, and no shared hook encapsulates this state machine (each processor duplicates it locally).
 - **Confidence display** — existing `getConfidenceColor` tiering helper in `NoGenreTracksProcessor.tsx` is dead code (computed, never applied to the badge's className) — a bug to avoid repeating, not a pattern to copy.
 - **Routing/nav** — no new route needed since this replaces the existing "missing" tab in place; no `App.tsx` or `LibraryHeader.tsx` nav changes required.
@@ -179,7 +180,7 @@ Card: Confirmed Missing (tracks with is_confirmed=true, mp3_id=null)
   "Edit SuperGenre" dropdown) — reused close to as-is, just fed from confirmed-missing
   track_matches rows instead of a fresh findMissingTracks() call every time.
 
-Vinyl gaps section (source=vinyl|both): VinylGapsView, unchanged, sits below as today.
+Vinyl gaps section (source=vinyl|both): the read-only Vinyl Gaps view, unchanged, sits below as today.
 ```
 
 #### Confidence/tier display
@@ -209,7 +210,7 @@ liked track shows up here once it is scanned (exact matches are still auto-confi
 - **New** `src/components/ReviewMatches/LocalTrackCombobox.tsx` — the reusable search-and-pick combobox, generalized from `GenreCombobox`'s Popover+Command shell.
 - **Reused largely as-is, relocated or wrapped**: the confirmed-missing display logic currently in `MissingTracksAnalyzer.tsx` (artist/album grouping, CSV export, slskd push, unlike, edit-supergenre) — carry the JSX/handlers over into a `ConfirmedMissingSection.tsx` under the same directory, fed by confirmed `track_matches` rows instead of live `findMissingTracks()` results.
 - **New** `src/hooks/useMatchReview.ts` — TanStack Query hook per "State/data flow" above.
-- `MissingTracksAnalyzer.tsx` itself: once `ReviewMatches` fully replaces its tab usage, it becomes dead code — remove it (and `VinylGapsView`'s import site moves to the new component) rather than leaving an orphaned duplicate, once the new screen is verified working.
+- `MissingTracksAnalyzer.tsx` itself: once `ReviewMatches` fully replaces its tab usage, it becomes dead code — remove it (and the Vinyl Gaps view's import site moves to the new component) rather than leaving an orphaned duplicate, once the new screen is verified working.
 
 ### Verification (Part 2)
 - `npm run dev`, navigate to the dashboard's "Review Matches" tab, exercise the full flow against real data: apply a genre filter, load the queue, confirm a Tier-2/3 suggestion, reject one and pick an alternate via the combobox, confirm one as missing, and check the "confirmed missing" section shows it with working CSV export / slskd push / unlike / edit-supergenre actions.

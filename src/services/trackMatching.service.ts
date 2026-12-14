@@ -96,12 +96,6 @@ export interface VinylFlatTrack {
   trackIndex: number;
 }
 
-export interface VinylGapRecord {
-  record: PhysicalMediaRecord;
-  missing: { position: string; title: string }[];
-  matched: LocalTrack[];
-}
-
 /** Filters on the record a vinyl track is on. */
 export interface VinylMatchFilters {
   /** A supergenre, the SuperDJ sentinel (DANCE_ALL_VALUE), or 'all'. */
@@ -162,29 +156,6 @@ export function matchVinylTracks(vinylTracks: VinylFlatTrack[], localTracks: Loc
     ...matchAgainstIndex({ title: vinylTrack.title, artist: vinylTrack.recordArtist }, localIndex),
     vinylTrack,
   }));
-}
-
-/** Split vinyl results into the matched local files and the missing tracks. */
-export function summarizeVinylMatches(results: VinylMatchResult[]): {
-  matched: LocalTrack[];
-  missing: { position: string; title: string }[];
-} {
-  const matched: LocalTrack[] = [];
-  const missing: { position: string; title: string }[] = [];
-  for (const result of results) {
-    if (result.matched && result.matchedLocalTrack) matched.push(result.matchedLocalTrack);
-    else missing.push({ position: result.vinylTrack.position, title: result.vinylTrack.title });
-  }
-  return { matched, missing };
-}
-
-/** Group vinyl results by record, keeping only records with a missing track. */
-export function groupVinylGaps(records: PhysicalMediaRecord[], results: VinylMatchResult[]): VinylGapRecord[] {
-  const byRecord = new Map<string, VinylMatchResult[]>(records.map(r => [r.id, []]));
-  for (const result of results) byRecord.get(result.vinylTrack.recordId)?.push(result);
-  return records
-    .map(record => ({ record, ...summarizeVinylMatches(byRecord.get(record.id) ?? []) }))
-    .filter(gap => gap.missing.length > 0);
 }
 
 // Debug mode - set to true to log detailed matching info for specific tracks
