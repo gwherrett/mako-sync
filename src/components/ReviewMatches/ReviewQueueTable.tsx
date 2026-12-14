@@ -1,18 +1,18 @@
 import React from 'react';
-import { Check, FolderSearch, ListChecks, MinusCircle, TriangleAlert, X } from 'lucide-react';
+import { Check, FolderSearch, ListChecks, MinusCircle, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import type { QueueReviewItem } from '@/services/reviewQueue.service';
-import { formatLength, type LocalTrack } from '@/services/trackMatchingEngine';
+import type { LocalTrack } from '@/services/trackMatchingEngine';
+import { LocalFileDetails } from './LocalFileDetails';
 import { LocalTrackCombobox } from './LocalTrackCombobox';
 import { QueueTrackCell } from './QueueTrackCell';
 import {
   CHOOSE_MIXES_MIN_TRACKS,
   getRowActions,
   getTierBadge,
-  lengthMismatchWarning,
   localTrackTitle,
   queueRowDisplay,
   queueRowKey,
@@ -77,8 +77,6 @@ export function ReviewQueueTable({
           // The picker never offers the candidate being rejected, or files rejected before.
           const excludeIds = candidate ? [...item.rejectedMp3Ids, candidate.id] : item.rejectedMp3Ids;
           const recordTracks = item.source === 'vinyl' ? toReviewByRecord?.get(item.vinylTrack.recordId) ?? 0 : 0;
-          const candidateLength = formatLength(candidate?.duration_seconds);
-          const lengthWarning = candidate ? lengthMismatchWarning(queueRowLength(item), candidate.duration_seconds) : null;
 
           return (
             <TableRow
@@ -111,22 +109,7 @@ export function ReviewQueueTable({
                 {candidate ? (
                   <>
                     <div className="font-medium">{localTrackTitle(candidate)}</div>
-                    <div className="text-sm text-muted-foreground">
-                      {candidate.artist || 'Unknown artist'}
-                      {candidate.album && ` · ${candidate.album}`}
-                      {candidateLength && <span className="tabular-nums" data-length> · {candidateLength}</span>}
-                    </div>
-                    {lengthWarning && (
-                      <Badge
-                        variant="outline"
-                        className="mt-1 gap-1 whitespace-nowrap border-amber-500/50 bg-amber-500/10 px-1.5 py-0 text-xs font-normal text-amber-600"
-                        title="The lengths are far apart: this may be a different mix or edit."
-                        data-length-mismatch
-                      >
-                        <TriangleAlert className="h-3 w-3" aria-hidden="true" />
-                        Length differs: {lengthWarning}
-                      </Badge>
-                    )}
+                    <LocalFileDetails file={candidate} trackLength={queueRowLength(item)} />
                   </>
                 ) : (
                   <span className="text-sm text-muted-foreground">No candidate</span>
