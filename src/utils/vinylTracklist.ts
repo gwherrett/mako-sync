@@ -15,6 +15,18 @@ export interface TracklistEntry {
 }
 
 /**
+ * A Discogs track length ("6:32", "1:02:05") in seconds, or null when it's blank or not a
+ * length. Discogs leaves the length blank on many vinyl releases.
+ */
+export function parseTrackLength(duration: string | null | undefined): number | null {
+  const text = duration?.trim();
+  // Minutes after an hour field, and seconds, are two digits under 60: "6:75" and "1:2" are typos.
+  if (!text || !/^\d+(:[0-5]\d){1,2}$/.test(text)) return null;
+  const seconds = text.split(':').reduce((total, part) => total * 60 + Number(part), 0);
+  return seconds > 0 ? seconds : null;
+}
+
+/**
  * Whether a saved Discogs tracklist entry is a track you can have a file for.
  *
  * Headings and index titles have no position, which is the only signal on tracklists

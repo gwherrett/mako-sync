@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import type { LocalTrack } from '@/services/trackMatchingEngine';
+import { formatLength, type LocalTrack } from '@/services/trackMatchingEngine';
 import { localTrackTitle, PICKER_RESULT_LIMIT, searchLocalTracks } from './reviewQueue.utils';
 
 interface LocalTrackComboboxProps {
@@ -65,6 +65,7 @@ export function LocalTrackCombobox({
                   <span className="text-xs text-muted-foreground">
                     {track.artist || 'Unknown artist'}
                     {track.album && ` · ${track.album}`}
+                    {track.duration_seconds ? ` · ${formatLength(track.duration_seconds)}` : null}
                   </span>
                 </CommandItem>
               ))}

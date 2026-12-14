@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isVinylTrack } from '../vinylTracklist';
+import { isVinylTrack, parseTrackLength } from '../vinylTracklist';
 
 describe('isVinylTrack', () => {
   it('accepts a normal track', () => {
@@ -34,5 +34,29 @@ describe('isVinylTrack', () => {
   it('rejects an entry with no title', () => {
     expect(isVinylTrack({ position: 'Side A', title: '' })).toBe(false);
     expect(isVinylTrack({ position: 'A1', title: null })).toBe(false);
+  });
+});
+
+describe('parseTrackLength (MAK-242)', () => {
+  it('reads m:ss and h:mm:ss', () => {
+    expect(parseTrackLength('6:32')).toBe(392);
+    expect(parseTrackLength(' 10:05 ')).toBe(605);
+    expect(parseTrackLength('1:02:05')).toBe(3725);
+  });
+
+  it('gives null for a blank or unreadable length', () => {
+    expect(parseTrackLength(null)).toBeNull();
+    expect(parseTrackLength(undefined)).toBeNull();
+    expect(parseTrackLength('')).toBeNull();
+    expect(parseTrackLength('6.32')).toBeNull();
+    expect(parseTrackLength('approx 6 min')).toBeNull();
+    expect(parseTrackLength('0:00')).toBeNull();
+  });
+
+  it('gives null for seconds or minutes that are not two digits under 60', () => {
+    expect(parseTrackLength('6:75')).toBeNull();
+    expect(parseTrackLength('1:2')).toBeNull();
+    expect(parseTrackLength('1:75:00')).toBeNull();
+    expect(parseTrackLength('6:05')).toBe(365);
   });
 });

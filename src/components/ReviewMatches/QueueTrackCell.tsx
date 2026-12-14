@@ -2,7 +2,8 @@ import React from 'react';
 import { Disc3, Music } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import type { QueueRow, TrackSource } from '@/services/reviewQueue.service';
-import { alsoOnLabel, queueRowDisplay, SOURCE_LABEL } from './reviewQueue.utils';
+import { formatLength } from '@/services/trackMatchingEngine';
+import { alsoOnLabel, queueRowDisplay, queueRowLength, SOURCE_LABEL } from './reviewQueue.utils';
 
 /** A Spotify or Vinyl badge, so rows from both sources can be told apart in one list. */
 export function SourceBadge({ source }: { source: TrackSource }) {
@@ -41,6 +42,7 @@ export function QueueTrackCell({
   alsoOn?: TrackSource | null;
 }) {
   const { title, artist, detail, coverImageUrl } = queueRowDisplay(row);
+  const length = formatLength(queueRowLength(row));
 
   return (
     <div className="flex items-start gap-3">
@@ -58,7 +60,10 @@ export function QueueTrackCell({
           <SourceBadge source={row.source} />
           {alsoOn && <AlsoOnBadge source={alsoOn} />}
         </div>
-        <div className="text-sm text-muted-foreground">{artist}</div>
+        <div className="text-sm text-muted-foreground">
+          {artist}
+          {length && <span className="tabular-nums" data-length> · {length}</span>}
+        </div>
         {detail && <div className="text-sm text-muted-foreground">{detail}</div>}
       </div>
     </div>

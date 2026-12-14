@@ -17,6 +17,8 @@ export interface LocalTrack {
   album: string | null;
   genre: string | null;
   file_path: string;
+  /** The audio's length. Null or absent when the scan couldn't read it. */
+  duration_seconds?: number | null;
 }
 
 export interface SpotifyTrack {
@@ -31,6 +33,8 @@ export interface SpotifyTrack {
   genre: string | null;
   super_genre: string | null;
   super_genre_manual_override: boolean;
+  /** The track's length from Spotify. Null or absent until a sync saves it (MAK-242). */
+  duration_ms?: number | null;
 }
 
 export interface MatchResult {
@@ -62,8 +66,8 @@ export interface IndexedLocalTrack {
 export interface LocalIndex {
   exactSet: Set<string>;
   coreSet: Set<string>;
-  /** Same keys as exactSet, mapped to the local track that produced the key. */
-  exactMap: Map<string, LocalTrack>;
+  /** Same keys as exactSet, mapped to every local track with the key, in input order. */
+  exactMap: Map<string, IndexedLocalTrack[]>;
   /** Same keys as coreSet, mapped to every local track with the key, in input order. */
   coreMap: Map<string, IndexedLocalTrack[]>;
   normalized: IndexedLocalTrack[];
@@ -72,6 +76,18 @@ export interface LocalIndex {
 // ---- Constants ----
 
 export const FUZZY_MATCH_THRESHOLD = 85;
+
+/**
+ * Two lengths this close, in seconds, are taken to be the same recording. Spotify's length and a
+ * file's differ by a second or two for the same master, more with silence padding.
+ */
+export const LENGTH_AGREES_SECONDS = 5;
+
+/**
+ * Two lengths further apart than this, in seconds, are flagged in Review: likely a different
+ * mix or edit. Between this and LENGTH_AGREES_SECONDS a pair is neither preferred nor flagged.
+ */
+export const LENGTH_MISMATCH_SECONDS = 15;
 
 // ---- Singleton normalization service ----
 
@@ -159,18 +175,65 @@ export function mixSimilarity(a: string[], b: string[]): number {
 }
 
 /**
- * Order local files that share a core title for a track with mix `trackMix`: the most alike mix
- * name first, then an original before other mixes, then input order.
+ * Order local files that share a core title for a track with mix `trackMix` and length
+ * `trackLength`: files whose length agrees with the track first, then the most alike mix name,
+ * then an original before other mixes, then input order. Length comes first because it tells an
+ * Extended Mix from a Radio Edit even when the tags don't name the mix (MAK-242).
  */
-function rankByMix(locals: IndexedLocalTrack[], trackMix: string[]): LocalTrack[] {
+function rankByMix(locals: IndexedLocalTrack[], trackMix: string[], trackLength?: number | null): LocalTrack[] {
   return locals
-    .map((local, order) => ({ local, order, score: mixSimilarity(trackMix, local.mix) }))
+    .map((local, order) => ({
+      local,
+      order,
+      agrees: lengthsAgree(trackLength, local.track.duration_seconds),
+      score: mixSimilarity(trackMix, local.mix),
+    }))
     .sort((a, b) =>
+      Number(b.agrees) - Number(a.agrees) ||
       b.score - a.score ||
       Number(a.local.mix.length > 0) - Number(b.local.mix.length > 0) ||
       a.order - b.order
     )
     .map(({ local }) => local.track);
+}
+
+/**
+ * How far apart two lengths are, in seconds, or null when either is missing. A length of 0 is
+ * treated as missing: a scan that couldn't read the audio can store it.
+ */
+export function lengthDifference(a: number | null | undefined, b: number | null | undefined): number | null {
+  if (!a || !b) return null;
+  return Math.abs(a - b);
+}
+
+/** Whether both lengths are known and within LENGTH_AGREES_SECONDS of each other. */
+export function lengthsAgree(a: number | null | undefined, b: number | null | undefined): boolean {
+  const difference = lengthDifference(a, b);
+  return difference !== null && difference <= LENGTH_AGREES_SECONDS;
+}
+
+/** Whether both lengths are known and more than LENGTH_MISMATCH_SECONDS apart. */
+export function lengthsMismatch(a: number | null | undefined, b: number | null | undefined): boolean {
+  const difference = lengthDifference(a, b);
+  return difference !== null && difference > LENGTH_MISMATCH_SECONDS;
+}
+
+/** A length in seconds as m:ss, or h:mm:ss from an hour. Null when the length is missing. */
+export function formatLength(seconds: number | null | undefined): string | null {
+  if (!seconds) return null;
+  const total = Math.round(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = String(total % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+/**
+ * The first local track whose length agrees with `length`, or else the first one. Input order
+ * decides between equals, so the same input always gives the same pick.
+ */
+function preferAgreeingLength<T extends { track: LocalTrack }>(locals: T[], length: number | null | undefined): T {
+  return locals.find(local => lengthsAgree(length, local.track.duration_seconds)) ?? locals[0];
 }
 
 /** Calculate Levenshtein distance between two strings */
@@ -261,18 +324,18 @@ export function buildLocalIndex(localTracks: LocalTrack[]): LocalIndex {
     };
   });
 
-  // The normalized fields build the same keys as exactSet and coreSet. When two local files
-  // share an exact key, the first one in input order wins, so the same input always yields the
-  // same matchedLocalTrack. A core key keeps every file, for matchAgainstIndex to rank by mix.
-  const exactMap = new Map<string, LocalTrack>();
+  // The normalized fields build the same keys as exactSet and coreSet. Both maps keep every
+  // file with a key, in input order, for matchAgainstIndex to choose between by length and mix.
+  const exactMap = new Map<string, IndexedLocalTrack[]>();
   const coreMap = new Map<string, IndexedLocalTrack[]>();
+  const add = (map: Map<string, IndexedLocalTrack[]>, key: string, local: IndexedLocalTrack) => {
+    const same = map.get(key);
+    if (same) same.push(local);
+    else map.set(key, [local]);
+  };
   for (const local of normalized) {
-    const exactKey = `${local.title}_${local.artist}`;
-    const coreKey = `${local.coreTitle}_${local.artist}`;
-    if (!exactMap.has(exactKey)) exactMap.set(exactKey, local.track);
-    const sameCore = coreMap.get(coreKey);
-    if (sameCore) sameCore.push(local);
-    else coreMap.set(coreKey, [local]);
+    add(exactMap, `${local.title}_${local.artist}`, local);
+    add(coreMap, `${local.coreTitle}_${local.artist}`, local);
   }
 
   return { exactSet, coreSet, exactMap, coreMap, normalized };
@@ -283,6 +346,8 @@ export interface MatchableTrack {
   title: string | null;
   artist: string | null;
   primary_artist?: string | null;
+  /** The track's length. Missing means the engine matches on title and artist alone. */
+  duration_seconds?: number | null;
 }
 
 /** The engine's verdict for one track, whatever its source. */
@@ -308,60 +373,76 @@ export interface EngineMatch {
 /**
  * Match one track against a local index: tier 1 exact, tier 2 core title (and 2b
  * cross-compare), tier 3 fuzzy. Every tier only pairs tracks by the same artist.
+ *
+ * Length never decides whether a track matches, only which file: within a tier, a file whose
+ * length agrees with the track's is chosen over the others (MAK-242).
  */
 export function matchAgainstIndex(track: MatchableTrack, localIndex: LocalIndex): EngineMatch {
   const title = normalize(track.title);
   const coreTitle = extractCoreTitle(track.title);
   const artist = normalizeArtist(track.primary_artist || track.artist);
 
+  const length = track.duration_seconds;
   const base = { normalizedTitle: title, normalizedArtist: artist };
 
   const sameCore = localIndex.coreMap.get(`${coreTitle}_${artist}`);
-  const coreTitleMatches = sameCore ? rankByMix(sameCore, mixWords(track.title, coreTitle)) : undefined;
+  const coreTitleMatches = sameCore ? rankByMix(sameCore, mixWords(track.title, coreTitle), length) : undefined;
 
-  // Tier 1: Exact match on full title + artist
-  const exactMatch = localIndex.exactMap.get(`${title}_${artist}`);
-  if (exactMatch) {
+  // Tier 1: Exact match on full title + artist. Between files with the same title, one whose
+  // length agrees wins, or else the first in input order.
+  const sameTitle = localIndex.exactMap.get(`${title}_${artist}`);
+  if (sameTitle) {
+    const exactMatch = preferAgreeingLength(sameTitle, length).track;
     return { ...base, matched: true, tier: 1, matchedLocalTrack: exactMatch, ...(coreTitleMatches ? { coreTitleMatches } : {}) };
   }
 
-  // Tier 2: Core title match (without mix/version) + artist. The closest mix name wins.
+  // Tier 2: Core title match (without mix/version) + artist. See rankByMix for the order.
   if (coreTitleMatches) {
     return { ...base, matched: true, tier: 2, matchedLocalTrack: coreTitleMatches[0], coreTitleMatches };
   }
 
+  const sameArtist = localIndex.normalized.filter(local => local.artist === artist);
+
   // Tier 2b: Cross-compare — full title vs local core title (or vice versa).
   // Handles cases where one side includes mix info that the other stripped.
   // E.g., Spotify "Zombie (THEMBA's Herd Mix)" vs local core "zombie thembas herd mix"
-  for (const local of localIndex.normalized) {
-    if (local.artist !== artist) continue;
-    if (title === local.coreTitle || coreTitle === local.title) {
-      return { ...base, matched: true, tier: 2, matchedLocalTrack: local.track };
-    }
+  const crossMatches = sameArtist.filter(local => title === local.coreTitle || coreTitle === local.title);
+  if (crossMatches.length > 0) {
+    return { ...base, matched: true, tier: 2, matchedLocalTrack: preferAgreeingLength(crossMatches, length).track };
   }
 
-  // Tier 3: Fuzzy matching. The first local track over the threshold wins.
-  for (const local of localIndex.normalized) {
-    if (local.artist !== artist) continue;
-
+  // Tier 3: Fuzzy matching. Of the local tracks over the threshold, the first whose length
+  // agrees wins, or else the first.
+  const fuzzyMatches: { track: LocalTrack; local: IndexedLocalTrack; similarity: number }[] = [];
+  for (const local of sameArtist) {
     const titleSim = calculateSimilarity(local.title, title);
     const coreSim = calculateSimilarity(local.coreTitle, coreTitle);
-
     if (titleSim >= FUZZY_MATCH_THRESHOLD || coreSim >= FUZZY_MATCH_THRESHOLD) {
-      return {
-        ...base,
-        matched: true,
-        tier: 3,
-        matchedLocalTrack: local.track,
-        similarity: Math.max(titleSim, coreSim),
-        normalizedLocalTitle: local.title,
-        normalizedLocalArtist: local.artist,
-      };
+      fuzzyMatches.push({ track: local.track, local, similarity: Math.max(titleSim, coreSim) });
+      // With no length to compare, the first is the pick: stop looking.
+      if (!length || lengthsAgree(length, local.track.duration_seconds)) break;
     }
+  }
+  if (fuzzyMatches.length > 0) {
+    const { local, similarity } = preferAgreeingLength(fuzzyMatches, length);
+    return {
+      ...base,
+      matched: true,
+      tier: 3,
+      matchedLocalTrack: local.track,
+      similarity,
+      normalizedLocalTitle: local.title,
+      normalizedLocalArtist: local.artist,
+    };
   }
 
   // No match
   return { ...base, matched: false, tier: null };
+}
+
+/** A Spotify track's length in seconds, or null until a sync saves it. */
+export function spotifyLengthSeconds(track: Pick<SpotifyTrack, 'duration_ms'>): number | null {
+  return track.duration_ms ? track.duration_ms / 1000 : null;
 }
 
 /**
@@ -372,7 +453,10 @@ export function matchTrack(
   spotifyTrack: SpotifyTrack,
   localIndex: LocalIndex
 ): MatchResult {
-  const { normalizedTitle, normalizedArtist, ...match } = matchAgainstIndex(spotifyTrack, localIndex);
+  const { normalizedTitle, normalizedArtist, ...match } = matchAgainstIndex(
+    { ...spotifyTrack, duration_seconds: spotifyLengthSeconds(spotifyTrack) },
+    localIndex
+  );
   return {
     ...match,
     spotifyTrack,

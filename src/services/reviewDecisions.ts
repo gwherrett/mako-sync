@@ -62,6 +62,8 @@ export interface ReviewDecision {
   notes: string | null;
   /** Vinyl only. True on a confirmed row with no file: the person doesn't want the track. */
   not_wanted?: boolean | null;
+  /** Which tier or action made the row. `tier1_exact` on a confirmed row means auto-confirm saved it. */
+  match_method?: string | null;
 }
 
 /** The parts of the engine's verdict that grouping reads. */
@@ -213,6 +215,20 @@ function openSuggestion(
 }
 
 /**
+ * The file a confirmed row shows as auto-confirmed, or undefined. That's the engine's Tier 1
+ * pick when it is the confirmed file. For a row auto-confirm saved, it is also the saved file
+ * when the engine now picks another one with the same title: it chooses between those by length
+ * since MAK-242, so a sync that adds lengths can change its pick. The saved file is in
+ * `coreTitleMatches`, which on a Tier 1 result lists every file with the same title.
+ */
+function autoConfirmedFile(match: EngineVerdict, confirmed: ReviewDecision): LocalTrack | undefined {
+  if (match.tier !== 1) return undefined;
+  if (match.matchedLocalTrack?.id === confirmed.mp3_id) return match.matchedLocalTrack;
+  if (confirmed.match_method !== TIER_MATCH_METHOD[1]) return undefined;
+  return match.coreTitleMatches?.find(file => file.id === confirmed.mp3_id);
+}
+
+/**
  * The one place the review rules live. A saved decision always wins over the engine: a
  * confirmed row decides the track, and a rejected pair is never suggested again; the next
  * file with the same core title is suggested instead. Only a Tier 1 result counts as matched
@@ -224,8 +240,7 @@ export function trackReviewStatus(match: EngineVerdict, decisions: ReviewDecisio
     if (confirmed.mp3_id === null) {
       return { status: confirmed.not_wanted ? 'notWanted' : 'confirmedMissing', decision: confirmed };
     }
-    const tier1Track =
-      match.tier === 1 && match.matchedLocalTrack?.id === confirmed.mp3_id ? match.matchedLocalTrack : undefined;
+    const tier1Track = autoConfirmedFile(match, confirmed);
     return { status: 'matched', mp3Id: confirmed.mp3_id, decisionId: confirmed.id, ...(tier1Track ? { tier1Track } : {}) };
   }
 
