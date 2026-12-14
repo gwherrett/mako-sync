@@ -7,7 +7,7 @@ import { normalizeGenreKey } from '@/utils/superGenreMapping';
  */
 export interface GenreMapExport {
   exportedAt: string;
-  /** Genre -> SuperGenre, in the file's order (the order Mako's Step 5 uses) */
+  /** Genre -> SuperGenre, in the file's order (mapToSuperGenre's partial match depends on it) */
   map: Map<string, string>;
 }
 

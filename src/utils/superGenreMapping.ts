@@ -1,12 +1,12 @@
 /**
- * Genre -> SuperGenre mapping shared by Mako's Step 5 (Process Downloads) and the
- * Mako Clean MediaMonkey add-on (mediamonkey/mako-clean), which bundles this file.
+ * Genre -> SuperGenre mapping for the Mako Clean MediaMonkey add-on
+ * (mediamonkey/mako-clean), which bundles this file to set Grouping.
  *
  * Keep it free of imports: the add-on build pulls it in as-is, outside the app.
  *
- * The partial match returns the first entry in map order, so both callers must
- * build the map in the same order: Mako loads it ordered by spotify_genre, and
- * the add-on reads the JSON export, which keeps that order.
+ * The partial match returns the first entry in map order, so the map must keep
+ * the order of the genre-mapping Edge Function's JSON export (by spotify_genre).
+ * python/audit_downloads.py builds its map in the same order.
  */
 
 /** A genre key as the map stores it: lowercased and trimmed. */

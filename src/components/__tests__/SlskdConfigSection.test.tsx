@@ -16,7 +16,6 @@ vi.mock('@/hooks/useSlskdConfig', () => ({ useSlskdConfig: vi.fn() }));
 const savedConfig: SlskdConfig = {
   apiEndpoint: 'http://localhost:5030',
   apiKey: 'key-123',
-  downloadsFolder: '',
   searchFormat: 'primary',
   connectionStatus: true,
 };

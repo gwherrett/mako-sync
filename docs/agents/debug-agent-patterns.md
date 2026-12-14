@@ -194,7 +194,6 @@ genre = metadata.common.genre?.[0] || null;  // "Hip Hop/Rap" stays one genre an
 
 **Files most at risk:**
 - `src/services/metadataExtractor.ts` — scanner
-- `src/services/downloadProcessor.service.ts` — genre mapping and the tag writer
 - Any new code that reads `parseBlob()` results
 
 The regression test that runs the real parser is `src/services/__tests__/audioTagging.roundtrip.test.ts`.

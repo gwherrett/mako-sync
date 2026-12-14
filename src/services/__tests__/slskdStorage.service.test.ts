@@ -11,7 +11,6 @@ describe('SlskdStorageService', () => {
       const config = SlskdStorageService.getConfig();
       expect(config.apiEndpoint).toBe('');
       expect(config.apiKey).toBe('');
-      expect(config.downloadsFolder).toBe('');
       expect(config.searchFormat).toBe('primary');
       expect(config.connectionStatus).toBe(false);
     });

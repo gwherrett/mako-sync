@@ -15,9 +15,8 @@ export function splitGenres(genre: string, separator: string): string[] {
 }
 
 /**
- * Set Grouping to the SuperGenre, with the same result Mako's Step 5 gives:
- * the same mapToSuperGenre, the same map order, and no change when Grouping
- * already equals the SuperGenre (Step 5 compares the same way).
+ * Set Grouping to the SuperGenre from mapToSuperGenre, in the map's order, with
+ * no change when Grouping already equals the SuperGenre.
  */
 export const superGenreGrouping: Rule = {
   id: 'superGenreGrouping',
