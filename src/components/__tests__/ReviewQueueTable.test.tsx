@@ -628,4 +628,57 @@ describe('track length in Review (MAK-242)', () => {
     const row = renderRows([coreTitleItem])['2'];
     expect(row).not.toContain('data-length');
   });
+
+  describe('in the auto-confirmed list (MAK-244)', () => {
+    /** The Local file cell, the row's last; the Track cell shows the track's own length. */
+    function localFileCell(html: string): string {
+      const cells = [...html.matchAll(/<td[^>]*>(.*?)<\/td>/gs)];
+      return cells[cells.length - 1][1];
+    }
+
+    function renderMatch(spotifyTrack: SpotifyTrack, localTrack: LocalTrack): string {
+      return localFileCell(renderToStaticMarkup(
+        <AutoConfirmedSummary
+          matches={[{ source: 'spotify', spotifyTrack, localTrack, trackMatchId: 'tm9' }]}
+          breakdown={null}
+          open
+          onOpenChange={() => {}}
+          limit={100}
+          onShowMore={() => {}}
+        />
+      ));
+    }
+
+    it('shows the file\'s length after artist and album, without a flag when the lengths agree', () => {
+      const html = renderMatch(longSpotify, closeFile);
+      expect(html).toContain('New Order · Local Album<span class="tabular-nums" data-length="true"> · 7:32</span>');
+      expect(html).not.toContain('data-length-mismatch');
+    });
+
+    it('flags a file whose length is far from the track\'s', () => {
+      const html = renderMatch(longSpotify, shortFile);
+      expect(html).toContain(' · 4:01');
+      expect(html).toContain('Length differs: Track 7:29, file 4:01');
+    });
+
+    it('flags a vinyl row against the tracklist\'s length', () => {
+      const html = renderToStaticMarkup(
+        <AutoConfirmedSummary
+          matches={[{ source: 'vinyl', vinylTrack: { ...vinyl(1, 'Blue Monday'), durationSeconds: 449 }, localTrack: shortFile, trackMatchId: 'tm10' }]}
+          breakdown={null}
+          open
+          onOpenChange={() => {}}
+          limit={100}
+          onShowMore={() => {}}
+        />
+      );
+      expect(html).toContain('Length differs: Track 7:29, file 4:01');
+    });
+
+    it('looks as before when the file has no length', () => {
+      const html = renderMatch(longSpotify, local('m11', 'Blue Monday', 'New Order'));
+      expect(html).toContain('New Order · Local Album</div>');
+      expect(html).not.toContain('data-length');
+    });
+  });
 });

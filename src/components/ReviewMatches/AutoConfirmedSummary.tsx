@@ -5,8 +5,9 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { QueueAutoConfirmed } from '@/services/reviewQueue.service';
+import { LocalFileDetails } from './LocalFileDetails';
 import { QueueTrackCell } from './QueueTrackCell';
-import { localTrackTitle, queueRowKey, type AlsoOn } from './reviewQueue.utils';
+import { localTrackTitle, queueRowKey, queueRowLength, type AlsoOn } from './reviewQueue.utils';
 
 interface AutoConfirmedSummaryProps {
   /** Rows from any source. */
@@ -70,10 +71,7 @@ export function AutoConfirmedSummary({
                     </TableCell>
                     <TableCell className="align-top">
                       <div>{localTrackTitle(match.localTrack)}</div>
-                      <div className="text-sm text-muted-foreground">
-                        {match.localTrack.artist || 'Unknown artist'}
-                        {match.localTrack.album && ` · ${match.localTrack.album}`}
-                      </div>
+                      <LocalFileDetails file={match.localTrack} trackLength={queueRowLength(match)} />
                     </TableCell>
                   </TableRow>
                 ))}
