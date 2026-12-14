@@ -15,7 +15,7 @@ import type { PhysicalMediaRecord } from '@/types/discogs';
 const Vinyl: React.FC = () => {
   const { collection, isLoading } = usePhysicalMedia();
   const { isConnected: discogsConnected } = useDiscogsAuth();
-  const { sync: syncWithDiscogs, isPending: isSyncing } = useDiscogsSync();
+  const { sync: syncWithDiscogs, isPending: isSyncing, progressLabel: syncLabel } = useDiscogsSync();
   const [addOpen, setAddOpen] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const navigate = useNavigate();
@@ -56,7 +56,7 @@ const Vinyl: React.FC = () => {
               {discogsConnected && (
                 <Button variant="outline" onClick={() => syncWithDiscogs()} disabled={isSyncing}>
                   {isSyncing ? (
-                    <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Syncing…</>
+                    <><Loader2 className="h-4 w-4 mr-2 animate-spin" />{syncLabel}</>
                   ) : (
                     <><RefreshCw className="h-4 w-4 mr-2" />Sync with Discogs</>
                   )}

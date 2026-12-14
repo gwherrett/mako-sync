@@ -2,7 +2,14 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.100.0"
 import { Pool } from "https://deno.land/x/postgres@v0.17.0/mod.ts"
-import { planPullSync, type LegacyRow } from "./plan.ts"
+import {
+  addDurations,
+  planPullSync,
+  toSavedTracklist,
+  type LegacyRow,
+  type SavedTracklistEntry,
+  type StoredTracklistEntry,
+} from "./plan.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -142,14 +149,6 @@ interface DiscogsCollectionItem {
   basic_information: DiscogsBasicInfo
 }
 
-// type_ is Discogs' 'track', 'heading' (a side name) or 'index' (a medley title). The app
-// uses it to skip entries that aren't tracks (src/utils/vinylTracklist.ts).
-interface SavedTracklistEntry {
-  position: string
-  title: string
-  type_: string | null
-}
-
 interface DiscogsEnrichedItem extends DiscogsCollectionItem {
   _tracklist: SavedTracklistEntry[] | null
   _country: string | null
@@ -173,6 +172,15 @@ interface SyncResult {
   partial: boolean
   errors: SyncError[]
 }
+
+interface LengthsResult {
+  lengthsAdded: number    // records whose tracklist now has lengths
+  lengthsPending: number  // records still waiting for them
+  errors: SyncError[]
+}
+
+// Every sync call has this long; adding track lengths uses what the import leaves.
+const BUDGET_MS = 60_000
 
 // ─── Pull: Discogs → Mako ──────────────────────────────────────────────────
 
@@ -224,7 +232,6 @@ async function pullFromDiscogs(
   })
 
   const PER_PAGE = 100
-  const BUDGET_MS = 60_000
   const startTime = Date.now()
   const baseUrl = `https://api.discogs.com/users/${username}/collection/folders/0/releases`
   let page = 1
@@ -356,11 +363,7 @@ async function pullFromDiscogs(
       let country: string | null = null
       if (releaseResp.ok) {
         const full = await releaseResp.json()
-        tracklist = full.tracklist?.map((t: { position: string; title: string; type_?: string }) => ({
-          position: t.position,
-          title: t.title,
-          type_: t.type_ ?? null,
-        })) ?? null
+        tracklist = toSavedTracklist(full.tracklist)
         country = full.country ?? null
       } else {
         log('warn', 'Pull: release fetch failed, inserting without tracklist', { releaseId, status: releaseResp.status })
@@ -444,6 +447,107 @@ async function pullFromDiscogs(
   return { pulled, linked, partial, errors }
 }
 
+// ─── Track lengths for records saved before MAK-243 ───────────────────────
+
+// One release request per record. The collection pages at the start of each call also count,
+// so this stays well under Discogs' 60 requests a minute across back-to-back calls.
+const LENGTHS_SPACING_MS = 1250
+
+/**
+ * Add Discogs track lengths to records whose tracklist was saved before pull sync kept them,
+ * until the deadline. Such a record's first entry has no duration key; once fetched again every
+ * entry has one, '' when Discogs has no length, so a record is fetched only once.
+ */
+async function addMissingLengths(
+  supabaseClient: ReturnType<typeof createClient>,
+  userId: string,
+  consumerKey: string,
+  consumerSecret: string,
+  accessToken: string,
+  accessTokenSecret: string,
+  deadline: number,
+): Promise<LengthsResult> {
+  const errors: SyncError[] = []
+  let lengthsAdded = 0
+
+  // More rows than one call can fetch at LENGTHS_SPACING_MS, so the budget is what stops it.
+  const { data: candidates, error: readError } = await supabaseClient
+    .from('physical_media')
+    .select('id, discogs_release_id, tracklist')
+    .eq('user_id', userId)
+    .not('tracklist', 'is', null)
+    .is('tracklist->0->>duration', null)
+    .order('id', { ascending: true })
+    .limit(Math.ceil(BUDGET_MS / LENGTHS_SPACING_MS))
+  if (readError) throw new Error(`Failed to load records without track lengths: ${readError.message}`)
+
+  const rows = (candidates ?? []) as Array<{ id: string; discogs_release_id: number | null; tracklist: unknown }>
+  for (const row of rows) {
+    if (Date.now() + LENGTHS_SPACING_MS > deadline) break
+    if (!Array.isArray(row.tracklist)) continue
+    const saved = row.tracklist as StoredTracklistEntry[]
+    const itemStart = Date.now()
+
+    let fetched: SavedTracklistEntry[] | null = null
+    if (row.discogs_release_id == null) {
+      fetched = [] // Nothing to fetch: mark it done with blank lengths
+    } else {
+      const releaseUrl = `https://api.discogs.com/releases/${row.discogs_release_id}`
+      try {
+        const auth = await buildOAuthHeader('GET', releaseUrl, consumerKey, consumerSecret, accessToken, accessTokenSecret)
+        const resp = await fetch(releaseUrl, {
+          signal: AbortSignal.timeout(10000),
+          headers: { Authorization: auth, 'User-Agent': 'MakoSync/1.0', Accept: 'application/json' },
+        })
+        if (resp.status === 429) {
+          log('warn', 'Lengths: rate limited, stopping until the next call', { added: lengthsAdded })
+          break
+        }
+        if (resp.status === 404) {
+          fetched = [] // The release is gone from Discogs
+        } else if (resp.ok) {
+          const full = await resp.json()
+          fetched = toSavedTracklist(full.tracklist) ?? []
+        } else {
+          log('warn', 'Lengths: release fetch failed', { releaseId: row.discogs_release_id, status: resp.status })
+          errors.push({ id: row.id, reason: `Discogs release ${row.discogs_release_id} returned ${resp.status}` })
+        }
+      } catch (err) {
+        log('warn', 'Lengths: release fetch error', { releaseId: row.discogs_release_id, error: String(err) })
+        errors.push({ id: row.id, reason: String(err) })
+      }
+    }
+
+    if (fetched) {
+      const { error: updateError } = await supabaseClient
+        .from('physical_media')
+        .update({ tracklist: addDurations(saved, fetched) })
+        .eq('id', row.id)
+        .eq('user_id', userId)
+      if (updateError) {
+        log('error', 'Lengths: update failed', { rowId: row.id, error: updateError.message })
+        errors.push({ id: row.id, reason: updateError.message })
+      } else {
+        lengthsAdded++
+      }
+    }
+
+    const waitMs = LENGTHS_SPACING_MS - (Date.now() - itemStart)
+    if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs))
+  }
+
+  // The same filters as the read above
+  const { count, error: countError } = await supabaseClient
+    .from('physical_media')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .not('tracklist', 'is', null)
+    .is('tracklist->0->>duration', null)
+  if (countError) log('warn', 'Lengths: count failed', { error: countError.message })
+
+  log('info', 'Lengths: done for this call', { lengthsAdded, lengthsPending: count })
+  return { lengthsAdded, lengthsPending: count ?? 0, errors }
+}
 // ─── Main handler ──────────────────────────────────────────────────────────
 
 serve(async (req) => {
@@ -506,10 +610,26 @@ serve(async (req) => {
       connection.access_secret_secret_id,
     )
 
-    const result = await pullFromDiscogs(
+    const deadline = Date.now() + BUDGET_MS
+    const pull = await pullFromDiscogs(
       supabaseClient, user.id, connection.discogs_username,
       consumerKey, consumerSecret, accessToken, accessTokenSecret,
     )
+
+    // A partial import used the whole budget; lengths wait for a later call.
+    const lengths = pull.partial
+      ? null
+      : await addMissingLengths(
+        supabaseClient, user.id, consumerKey, consumerSecret, accessToken, accessTokenSecret, deadline,
+      )
+
+    const result = {
+      ...pull,
+      errors: [...pull.errors, ...(lengths?.errors ?? [])],
+      lengthsAdded: lengths?.lengthsAdded ?? 0,
+      // Unknown after a partial import: the app runs another call either way.
+      lengthsPending: lengths?.lengthsPending ?? null,
+    }
 
     log('info', 'Pull sync complete', result)
     return new Response(JSON.stringify(result), {

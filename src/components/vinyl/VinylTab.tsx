@@ -24,7 +24,7 @@ const STORAGE_KEY = 'mako_vinyl_view_mode';
 export const VinylTab: React.FC = () => {
   const { collection, isLoading } = usePhysicalMedia();
   const { isConnected: discogsConnected } = useDiscogsAuth();
-  const { sync: syncWithDiscogs, isPending: isSyncing } = useDiscogsSync();
+  const { sync: syncWithDiscogs, isPending: isSyncing, progressLabel: syncLabel } = useDiscogsSync();
   const [addOpen, setAddOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<PhysicalMediaRecord | null>(null);
   const [bannerDismissed, setBannerDismissed] = useState(false);
@@ -88,7 +88,7 @@ export const VinylTab: React.FC = () => {
           {discogsConnected && (
             <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => syncWithDiscogs()} disabled={isSyncing}>
               {isSyncing ? (
-                <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Syncing…</>
+                <><Loader2 className="h-4 w-4 mr-2 animate-spin" />{syncLabel}</>
               ) : (
                 <><RefreshCw className="h-4 w-4 mr-2" />Sync with Discogs</>
               )}

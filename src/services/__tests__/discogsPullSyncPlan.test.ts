@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { planPullSync, type PlannableItem } from '../../../supabase/functions/discogs-pull-sync/plan.ts';
+import {
+  addDurations,
+  planPullSync,
+  toSavedTracklist,
+  type PlannableItem,
+} from '../../../supabase/functions/discogs-pull-sync/plan.ts';
+import { parseTrackLength, readTracklist } from '@/utils/vinylTracklist';
 
 // In the Discogs collection API, `id` is the release id and `instance_id` is the copy.
 const item = (releaseId: number, instanceId: number): PlannableItem => ({
@@ -72,5 +78,77 @@ describe('planPullSync', () => {
     const second = planPullSync(items, stored, []);
     expect(second.toLink).toEqual([]);
     expect(second.toInsert).toEqual([]);
+  });
+});
+
+describe('toSavedTracklist (MAK-243)', () => {
+  it('keeps each entry\'s length, and saves a blank one as an empty string', () => {
+    expect(toSavedTracklist([
+      { position: '', title: 'Side A', duration: '', type_: 'heading' },
+      { position: 'A1', title: 'Rain', duration: '6:32', type_: 'track' },
+      { position: 'A2', title: 'Bar A Thym' },
+    ])).toEqual([
+      { position: '', title: 'Side A', duration: '', type_: 'heading' },
+      { position: 'A1', title: 'Rain', duration: '6:32', type_: 'track' },
+      { position: 'A2', title: 'Bar A Thym', duration: '', type_: null },
+    ]);
+  });
+
+  it('saves no tracklist when Discogs sends none or an empty one', () => {
+    expect(toSavedTracklist(undefined)).toBeNull();
+    expect(toSavedTracklist([])).toBeNull();
+  });
+
+  it('saves lengths the app reads back as seconds', () => {
+    const [track] = readTracklist(toSavedTracklist([{ position: 'A1', title: 'Rain', duration: '6:32' }]))!;
+    expect(parseTrackLength(track.duration)).toBe(392);
+  });
+});
+
+describe('addDurations (MAK-243)', () => {
+  const saved = [
+    { position: 'A1', title: 'Rain', type_: 'track' },
+    { position: 'A2', title: 'Bar A Thym', type_: 'track' },
+    { position: 'B1', title: 'Atmosphere', type_: 'track' },
+  ];
+
+  it('takes each length from the entry at the same index', () => {
+    expect(addDurations(saved, [
+      { position: 'A1', title: 'Rain', duration: '6:32' },
+      { position: 'A2', title: 'Bar A Thym', duration: '7:01' },
+      { position: 'B1', title: 'Atmosphere', duration: '' },
+    ]).map(e => e.duration)).toEqual(['6:32', '7:01', '']);
+  });
+
+  it('keeps every entry, its order and its other fields, since decisions key on the index', () => {
+    const result = addDurations(saved, []);
+    expect(result).toEqual(saved.map(e => ({ ...e, duration: '' })));
+  });
+
+  it('finds an entry Discogs has moved, such as after a new side heading', () => {
+    const result = addDurations(saved, [
+      { position: '', title: 'Side A', duration: '', type_: 'heading' },
+      { position: 'A1', title: 'Rain', duration: '6:32' },
+      { position: 'A2', title: 'Bar A Thym', duration: '7:01' },
+      { position: 'B1', title: 'Atmosphere', duration: '5:15' },
+    ]);
+    expect(result.map(e => [e.title, e.duration])).toEqual([
+      ['Rain', '6:32'], ['Bar A Thym', '7:01'], ['Atmosphere', '5:15'],
+    ]);
+  });
+
+  it('ignores differences in surrounding spaces', () => {
+    const [entry] = addDurations([{ position: 'A1 ', title: 'Rain' }], [{ position: 'A1', title: ' Rain', duration: '6:32' }]);
+    expect(entry.duration).toBe('6:32');
+  });
+
+  it('gives a blank length to an entry Discogs renamed or listed twice', () => {
+    const result = addDurations(saved.slice(0, 2), [
+      { position: 'A1', title: 'Rain (Remix)', duration: '6:32' },
+      { position: 'B9', title: 'Other', duration: '1:00' },
+      { position: 'A2', title: 'Bar A Thym', duration: '7:01' },
+      { position: 'A2', title: 'Bar A Thym', duration: '7:05' },
+    ]);
+    expect(result.map(e => e.duration)).toEqual(['', '']);
   });
 });
