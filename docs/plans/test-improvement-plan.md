@@ -73,7 +73,6 @@ const rangeMock = vi.fn()
 | `queryWrapper.service.ts` | ~80 | Low | LOW |
 | `authRetry.service.ts` | ~100 | Medium | MEDIUM |
 | `authStateRecovery.service.ts` | ~120 | Medium | MEDIUM |
-| `directoryHandle.service.ts` | ~100 | Medium | LOW |
 | `errorLogging.service.ts` | ~80 | Low | LOW |
 | `startupSessionValidator.service.ts` | ~150 | Medium | MEDIUM |
 | `startupSessionValidator.improved.ts` | ~180 | Medium | MEDIUM |

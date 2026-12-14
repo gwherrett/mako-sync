@@ -1,7 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { findAudioRanges, fingerprintBytes, fingerprintFile } from '../audioFingerprint';
-import { writeId3GroupingTag } from '@/services/id3TagWriter';
-import { writeFlacGroupingTag } from '@/services/flacTagWriter';
 import { concatBytes, frame, id3v1, silentMp3Frames, tag, text } from '@/services/__tests__/fixtures/id3';
 
 const latin1 = (s: string): number[] => Array.from(s, (c) => c.charCodeAt(0));
@@ -183,16 +181,6 @@ describe('fingerprintBytes', () => {
     expect(b.audioHash).not.toBe(a.audioHash);
   });
 
-  it('MP3: Step 5 writing Grouping keeps the audio hash', async () => {
-    const input = mp3([frame(3, 'TIT2', text('Title')), genre('Deep House')], silentMp3Frames(), 256);
-    const written = new Uint8Array(await writeId3GroupingTag(input.slice().buffer, 'House').arrayBuffer());
-    expect(written).not.toEqual(input);
-    const before = await fingerprintBytes(input);
-    const after = await fingerprintBytes(written);
-    expect(after.audioHash).toBe(before.audioHash);
-    expect(after.fileHash).not.toBe(before.fileHash);
-  });
-
   it('FLAC: a tag-only change keeps the audio hash, with or without padding', async () => {
     const before = await fingerprintBytes(flac(['GENRE=House']));
     const longer = await fingerprintBytes(flac(['GENRE=House', 'GROUPING=Soul-Funk']));
@@ -200,16 +188,6 @@ describe('fingerprintBytes', () => {
     expect(longer.audioHash).toBe(before.audioHash);
     expect(padded.audioHash).toBe(before.audioHash);
     expect(longer.fileHash).not.toBe(before.fileHash);
-  });
-
-  it('FLAC: Step 5 writing Grouping keeps the audio hash', async () => {
-    const input = flac(['TITLE=Title', 'GENRE=Deep House'], FLAC_AUDIO, 256);
-    const written = new Uint8Array(await writeFlacGroupingTag(input.slice().buffer, 'House').arrayBuffer());
-    expect(written).not.toEqual(input);
-    const before = await fingerprintBytes(input);
-    const after = await fingerprintBytes(written);
-    expect(after.audioHash).toBe(before.audioHash);
-    expect(after.fileHash).not.toBe(before.fileHash);
   });
 
   it('FLAC: different audio gives a different audio hash', async () => {

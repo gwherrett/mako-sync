@@ -67,9 +67,6 @@ npm run agents:fix       # Auto-fix violations
 - `trackMatchingEngine.ts` - Core matching engine (3-tier: exact, core title, fuzzy). Track length (`local_mp3s.duration_seconds`, `spotify_liked.duration_ms`, a Discogs tracklist entry's `duration`) only chooses between files within a tier: a file within `LENGTH_AGREES_SECONDS` of the track ranks first. It never decides whether a track matches; a missing length changes nothing. Review flags a candidate more than `LENGTH_MISMATCH_SECONDS` off
 - `trackMatching.service.ts` - Matching orchestration between Spotify and local files
 - `metadataExtractor.ts` - Audio metadata extraction using music-metadata (MP3, FLAC, M4A); compatibility helpers for genres live in `src/utils/audioTags.ts`
-- `downloadProcessor.service.ts` - Multi-format SuperGenre tag writing; `writeTagsInPlace()` parses each file once to skip those whose Grouping already matches; `writeSuperGenreTag()` dispatches by extension to the MP3 (ID3) or FLAC (Vorbis Comment) writer
-- `id3TagWriter.ts` - Browser-native ID3v2.2/2.3/2.4 writer; `writeId3GroupingTag(buffer, superGenre)` patches only the Grouping (TIT1) frame and keeps every other frame (Serato GEOB, TBPM, TKEY, TXXX, ...) and the audio byte for byte. Tags it can't patch safely throw `UNPATCHABLE_ID3_TAG_ERROR` and are left untouched; never fall back to rebuilding the tag
-- `flacTagWriter.ts` - Browser-native FLAC Vorbis Comment writer; `writeFlacGroupingTag(buffer, superGenre)` parses FLAC metadata blocks, updates/creates the VORBIS_COMMENT block, and returns a new Blob
 - `crossSourcePairs.ts` - Songs in both Spotify and vinyl: same artist and same full title under the engine's exact key (a core-title match doesn't count). Marks rows **Also on vinyl / Also on Spotify**, applies one decision to both copies, and folds the pair into one Confirmed Missing CSV row and one slskd search. Decisions stay per source table
 - `localScanPlan.ts` - Decides per file whether a local scan skips it, updates its row in place, or inserts it (see "Local File Identity" below)
 - `spotifyAuthManager.service.ts` - Spotify connection management (singleton via `getInstance()`)
@@ -128,7 +125,7 @@ Track matching relies on normalized metadata. The `NormalizationService` handles
 - Mix/version extraction from parentheses
 
 ### Local File Identity
-A `local_mp3s` row is identified by `hash`, a SHA-256 of the **audio only** (`src/utils/audioFingerprint.ts`), so a tag edit in MediaMonkey or Step 5 keeps the row and its id. That matters because `track_matches.mp3_id` cascades on delete: a new row for a re-tagged file orphans its matches, and deleting the old row deletes them. `content_hash` (whole file) tells a rescan that the tags changed. Never key a row on `file_path`: it holds only the filename, and different files share names. Rows with `content_hash` NULL predate MAK-235 and are moved to the new fingerprints by the next scan.
+A `local_mp3s` row is identified by `hash`, a SHA-256 of the **audio only** (`src/utils/audioFingerprint.ts`), so a tag edit in MediaMonkey (including Mako Clean) keeps the row and its id. That matters because `track_matches.mp3_id` cascades on delete: a new row for a re-tagged file orphans its matches, and deleting the old row deletes them. `content_hash` (whole file) tells a rescan that the tags changed. Never key a row on `file_path`: it holds only the filename, and different files share names. Rows with `content_hash` NULL predate MAK-235 and are moved to the new fingerprints by the next scan.
 
 ### Concurrent DB Query Contention
 Long-running scan operations (hash loading, batch upserts) compete with UI table queries on the same Supabase connection pool. When a scan starts, suppress in-flight UI queries by aborting their `AbortController` and skipping new fetches until the scan finishes. See `isScanInProgress` prop in `LocalTracksTable` and `onScanningChange` in `FileUploadScanner`.
@@ -202,12 +199,12 @@ See [AGENTS.md](AGENTS.md) for additional critical non-obvious patterns includin
 
 ## MediaMonkey Add-on (`mediamonkey/mako-clean/`)
 
-**Mako Clean** runs Mako's cleanup rules inside MediaMonkey: select tracks, **Edit Tags > Mako: Clean selected tracks**, check the preview, then Apply. It reads the genre map downloaded from Genre Tools (**Download for MediaMonkey**, the `genre-mapping` Edge Function's `?export=json`). Save it to `mediamonkey/genre-map/mako-genre-map.json`, which is gitignored, and point the add-on's genre map setting there. Save over that file when you download the map again. Chrome names a repeat download `mako-genre-map (1).json`, and the add-on would keep reading the old file.
+**Mako Clean** runs Mako's cleanup rules inside MediaMonkey, and is Step 5 of the workflow: it writes the SuperGenre to Grouping on new downloads (the app's Downloads tab was removed in MAK-238). Select tracks, **Edit Tags > Mako: Clean selected tracks**, check the preview, then Apply. It reads the genre map downloaded from Genre Tools (**Download for MediaMonkey**, the `genre-mapping` Edge Function's `?export=json`). Save it to `mediamonkey/genre-map/mako-genre-map.json`, which is gitignored, and point the add-on's genre map setting there. Save over that file when you download the map again. Chrome names a repeat download `mako-genre-map (1).json`, and the add-on would keep reading the old file.
 
 - `src/core/` is pure TypeScript (rule runner, rules, map parsing), tested by vitest like `src/`. Each rule is a function: track fields in, proposed changes out.
 - `src/actions_add.ts` is the only code that touches MediaMonkey objects. `npm run mm:package` bundles it into one IIFE `actions_add.js`, because MediaMonkey appends it to its own `actions.js` as a plain script.
 - `dialogs/` and `config.js` are plain JavaScript in MediaMonkey's dialog format (global `init(params)`, `modalResult`).
-- Grouping uses `mapToSuperGenre` from `src/utils/superGenreMapping.ts`, the same function Step 5 uses. The shared cases in `src/services/__tests__/fixtures/genre-mapping-cases.json` run against both.
+- Grouping uses `mapToSuperGenre` from `src/utils/superGenreMapping.ts`, which the add-on bundles. The shared cases in `src/services/__tests__/fixtures/genre-mapping-cases.json` run against the function and the add-on rule.
 - Packaged files must be plain ASCII; the packaging script fails otherwise.
 - Take MediaMonkey API names from [docs/reference/mediamonkey-5.md](docs/reference/mediamonkey-5.md) or MediaMonkey's own sources, never guess them.
 

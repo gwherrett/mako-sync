@@ -38,7 +38,6 @@ export function SlskdConfigSection() {
 
   const [apiEndpoint, setApiEndpoint] = useState(config?.apiEndpoint || '');
   const [apiKey, setApiKey] = useState(config?.apiKey || '');
-  const [downloadsFolder, setDownloadsFolder] = useState(config?.downloadsFolder || '');
   const [searchFormat, setSearchFormat] = useState<'primary' | 'full'>(config?.searchFormat || 'primary');
   const [syncedConfig, setSyncedConfig] = useState(config);
 
@@ -48,13 +47,12 @@ export function SlskdConfigSection() {
     if (config) {
       setApiEndpoint(config.apiEndpoint || '');
       setApiKey(config.apiKey || '');
-      setDownloadsFolder(config.downloadsFolder || '');
       setSearchFormat(config.searchFormat || 'primary');
     }
   }
 
   const handleSave = () => {
-    saveConfig({ apiEndpoint, apiKey, downloadsFolder, searchFormat });
+    saveConfig({ apiEndpoint, apiKey, searchFormat });
   };
 
   const handleTest = () => {
@@ -65,7 +63,6 @@ export function SlskdConfigSection() {
     config &&
     (apiEndpoint !== config.apiEndpoint ||
       apiKey !== config.apiKey ||
-      downloadsFolder !== config.downloadsFolder ||
       searchFormat !== config.searchFormat);
 
   const canSave = apiEndpoint.trim() && apiKey.trim();

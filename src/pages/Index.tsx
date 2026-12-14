@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Database, Download, Disc3, ListChecks } from 'lucide-react';
+import { Database, Disc3, ListChecks } from 'lucide-react';
 import LibraryHeader from '@/components/LibraryHeader';
 import SetupChecklist from '@/components/SetupChecklist';
 import TracksTable from '@/components/TracksTable';
@@ -10,7 +10,6 @@ import SpotifySyncButton from '@/components/SpotifySyncButton';
 import ReviewMatches from '@/components/ReviewMatches/ReviewMatches';
 import { parseSourceFilter } from '@/components/ReviewMatches/reviewQueue.utils';
 import type { SourceFilter } from '@/services/reviewQueue.service';
-import { DownloadProcessingSection } from '@/components/DownloadProcessingSection';
 import { VinylTab } from '@/components/vinyl/VinylTab';
 import { TrackMatchingService } from '@/services/trackMatching.service';
 import { supabase } from '@/integrations/supabase/client';
@@ -19,6 +18,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/contexts/NewAuthContext';
 import { withQueryTimeout } from '@/utils/supabaseQuery';
+
+const TABS = ['spotify', 'vinyl', 'local', 'missing'] as const;
+type Tab = (typeof TABS)[number];
+
+/** The dashboard tab a `?tab=` value names, or null when it names none. */
+const toTab = (value: string | null): Tab | null =>
+  TABS.find((tab) => tab === value) ?? null;
 
 interface SpotifyTrack {
   id: string;
@@ -66,8 +72,9 @@ const Index = () => {
 
   // Get initial tab + review source from URL query params. The Review Matches tab keeps
   // the value `missing`, so old ?tab=missing&source=... links still open it.
-  const initialTab = searchParams.get('tab') || 'spotify';
-  const [activeTab, setActiveTab] = useState(initialTab);
+  // Any other value, such as `downloads` from before that tab was removed, opens Spotify.
+  const initialTab = toTab(searchParams.get('tab')) ?? 'spotify';
+  const [activeTab, setActiveTab] = useState<string>(initialTab);
   // Default All. `both`, from links made before the Source filter, also opens All.
   const reviewSource = parseSourceFilter(searchParams.get('source'));
 
@@ -90,8 +97,9 @@ const Index = () => {
   if (searchParams !== syncedSearchParams) {
     setSyncedSearchParams(searchParams);
     const tabParam = searchParams.get('tab');
-    if (tabParam && ['local', 'vinyl', 'spotify', 'missing', 'downloads'].includes(tabParam)) {
-      setActiveTab(tabParam);
+    const tab = toTab(tabParam);
+    if (tab) {
+      setActiveTab(tab);
     }
   }
 
@@ -208,7 +216,7 @@ const Index = () => {
         )}
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-5 mb-8">
+          <TabsList className="grid w-full grid-cols-4 mb-8">
             {/* Tab 1: Spotify */}
             <TabsTrigger value="spotify" className="gap-1 sm:gap-2 px-1 sm:px-3">
               <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" fill="currentColor">
@@ -245,11 +253,6 @@ const Index = () => {
             <TabsTrigger value="missing" className="gap-1 sm:gap-2 px-1 sm:px-3" aria-label="Review Matches">
               <ListChecks className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline truncate">Review Matches</span>
-            </TabsTrigger>
-            {/* Tab 5: Process Downloads */}
-            <TabsTrigger value="downloads" className="gap-1 sm:gap-2 px-1 sm:px-3">
-              <Download className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline truncate">Downloads</span>
             </TabsTrigger>
           </TabsList>
 
@@ -437,11 +440,6 @@ const Index = () => {
               source={reviewSource}
               onSourceChange={handleReviewSourceChange}
             />
-          </TabsContent>
-
-          {/* Tab 5: Process Downloads */}
-          <TabsContent value="downloads">
-            <DownloadProcessingSection />
           </TabsContent>
         </Tabs>
       </main>

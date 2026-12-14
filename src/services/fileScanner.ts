@@ -10,15 +10,15 @@ export function isSupportedAudioFile(filename: string): boolean {
   return SUPPORTED_AUDIO_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
-/** Strip supported audio extension from a filename (for title fallback) */
-export function stripAudioExtension(filename: string): string {
-  const lower = filename.toLowerCase();
-  for (const ext of SUPPORTED_AUDIO_EXTENSIONS) {
-    if (lower.endsWith(ext)) {
-      return filename.slice(0, -ext.length);
-    }
+/** File System Access API directory picker (Chromium only; checked before use) */
+declare global {
+  interface Window {
+    showDirectoryPicker?: (options?: {
+      id?: string;
+      mode?: 'read' | 'readwrite';
+      startIn?: 'desktop' | 'documents' | 'downloads' | 'music' | 'pictures' | 'videos';
+    }) => Promise<FileSystemDirectoryHandle>;
   }
-  return filename;
 }
 
 export interface ScanOptions {

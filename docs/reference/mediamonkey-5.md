@@ -176,7 +176,7 @@ Built in MAK-197, MAK-199, MAK-200 and MAK-202. The source is in `mediamonkey/ma
 
 **Rule** the add-on runs on each selected track:
 
-* **Grouping from the SuperGenre map** (MAK-199). It splits Genre on MM's multi-value separator and maps it with `mapToSuperGenre`, the same function Mako's Step 5 uses (`src/utils/superGenreMapping.ts`). If Grouping already equals the SuperGenre, nothing changes. A different existing Grouping shows as **Overwrite**. Tracks with no genre or an unmapped genre are listed with their genres.
+* **Grouping from the SuperGenre map** (MAK-199). It splits Genre on MM's multi-value separator and maps it with `mapToSuperGenre` (`src/utils/superGenreMapping.ts`). It replaced Mako's Downloads tab, which used the same function (removed in MAK-238). If Grouping already equals the SuperGenre, nothing changes. A different existing Grouping shows as **Overwrite**. Tracks with no genre or an unmapped genre are listed with their genres.
 
 **Built but not turned on:** "Mixed by" removed from Album Artist (MAK-200, `src/core/rules/albumArtistMixedBy.ts`). It's the same rule as `python/fix_album_artist.py`, with the result trimmed. Album Artist is left alone until this is decided. A scan of `C:\Supercrates` on 21 November 2026 (8,979 MP3, FLAC and M4A files) found 12 such tracks. All 12 are MP3s from one DJ mix album in `Bass\UK Garage`: Album Artist "Mixed by DJ Ed Case", album "Sound of the Pirates 2". No other mix credits (such as "Mix by", "Compiled by" or "Mixed By:") were found in Album Artist or Artist. To turn the rule on, add it after `superGenreGrouping` in `src/core/rules/index.ts`.
 

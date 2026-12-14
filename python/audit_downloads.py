@@ -63,9 +63,9 @@ CHECKS = [
 def load_genre_map(csv_path):
     """Load the Genre Tools CSV download into an ordered dict.
 
-    Keys are lowercased and trimmed, as in Mako's useGenreMap. The CSV is
+    Keys are lowercased and trimmed, as in Mako Clean's genre map. The CSV is
     ordered by spotify_genre, and dict order is kept, so the partial match
-    below sees the same order as Mako.
+    below sees the same order as Mako Clean.
     """
     genre_map = {}
     with open(csv_path, newline='', encoding='utf-8-sig') as f:

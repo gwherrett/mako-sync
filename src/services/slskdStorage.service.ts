@@ -12,7 +12,6 @@ const STORAGE_KEY = 'mako-sync:slskd-config';
 const DEFAULT_CONFIG: SlskdConfig = {
   apiEndpoint: '',
   apiKey: '',
-  downloadsFolder: '',
   searchFormat: 'primary',
   connectionStatus: false,
 };

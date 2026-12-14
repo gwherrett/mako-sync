@@ -444,7 +444,7 @@ slskd REST API (http://localhost:5030, loopback only)
 slskd Searches page: you pick a file and download it
         │
         ▼
-Downloads folder → Step 5 (Process Downloads)
+Downloads folder → Step 5 (Mako Clean in MediaMonkey)
 ```
 
 #### **Key Architectural Decisions**

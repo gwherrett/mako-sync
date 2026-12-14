@@ -1,13 +1,12 @@
 /**
- * Runs the scanner and the tag writer against a real tagged MP3 and the real music-metadata
- * parser (no mocks). The other tests mock `parseBlob`, so they cannot notice when the shape of
- * what the parser returns changes between versions; this one can.
+ * Runs the scanner against a real tagged MP3 and the real music-metadata parser (no mocks).
+ * The other tests mock `parseBlob`, so they cannot notice when the shape of what the parser
+ * returns changes between versions; this one can.
  */
 import { describe, it, expect } from 'vitest';
 import { parseBlob } from 'music-metadata';
 import { extractMetadata } from '../metadataExtractor';
-import { _testExports } from '../downloadProcessor.service';
-import type { AudioComment } from '@/utils/audioTags';
+import { splitLegacyId3Genres } from '@/utils/audioTags';
 import {
   comment,
   frame,
@@ -21,8 +20,6 @@ import {
   uniqueFileId,
   userText,
 } from './fixtures/id3';
-
-const { extractFileMetadata, writeSuperGenreTag } = _testExports;
 
 /** An ID3v2.3 MP3 tagged the way DJ and library tools do, and analysed by Serato. */
 const taggedMp3 = (): File => {
@@ -49,7 +46,7 @@ const taggedMp3 = (): File => {
   return new File([tag(3, frames, { padding: 256 }), silentMp3Frames()], 'track.mp3', { type: 'audio/mpeg' });
 };
 
-describe('scanner and tag writer against the real music-metadata parser', () => {
+describe('scanner against the real music-metadata parser', () => {
   it('scans the fields stored for each local file', async () => {
     const result = await extractMetadata(taggedMp3());
 
@@ -69,71 +66,9 @@ describe('scanner and tag writer against the real music-metadata parser', () => 
     expect(result.duration_seconds).toBeGreaterThan(0);
   });
 
-  it('extracts each part of a slash-joined ID3v2.3 genre for SuperGenre mapping', async () => {
-    const { genres, artist, title } = await extractFileMetadata(taggedMp3());
+  it('splits a slash-joined ID3v2.3 genre into its parts', async () => {
+    const { common, format } = await parseBlob(taggedMp3());
 
-    expect(genres).toEqual(['Hip Hop', 'Rap']);
-    expect(artist).toBe('Real Artist');
-    expect(title).toBe('Real Title');
-  });
-
-  describe('writing the SuperGenre', () => {
-    const written = async () =>
-      new File([await writeSuperGenreTag(taggedMp3(), 'House')], 'track.mp3', { type: 'audio/mpeg' });
-    const rewrite = async () => parseBlob(await written(), { skipCovers: false });
-
-    it('replaces the grouping and keeps the core tags', async () => {
-      const { common } = await rewrite();
-
-      expect(common.grouping).toBe('House');
-      expect(common).toMatchObject({
-        title: 'Real Title',
-        artist: 'Real Artist',
-        album: 'Real Album',
-        year: 2021,
-        track: { no: 3, of: 12 },
-      });
-    });
-
-    it('keeps BPM, key and genres for the next scan', async () => {
-      const file = await written();
-
-      expect(await extractMetadata(file)).toMatchObject({
-        bpm: 124,
-        key: 'Am',
-        genre: 'Hip Hop',
-        super_genre: 'House',
-      });
-      expect((await extractFileMetadata(file)).genres).toEqual(['Hip Hop', 'Rap']);
-    });
-
-    it('keeps every comment, including described ones', async () => {
-      const { native } = await rewrite();
-
-      const comments = native['ID3v2.3']
-        .filter((tag) => tag.id === 'COMM')
-        .map((tag) => tag.value as AudioComment);
-      expect(comments.map(({ descriptor, text }) => ({ descriptor, text }))).toEqual([
-        { descriptor: '', text: 'plain comment' },
-        { descriptor: 'Songs-DB_Custom1', text: 'House' },
-        { descriptor: 'iTunNORM', text: ' 00000721 00000834' },
-      ]);
-    });
-
-    it('keeps Serato data, the play count, rating and file id', async () => {
-      const { native } = await rewrite();
-
-      const ids = native['ID3v2.3'].map((tag) => tag.id);
-      expect(ids).toEqual(expect.arrayContaining(['TXXX:SERATO_PLAYCOUNT', 'GEOB', 'POPM', 'UFID']));
-      expect(native['ID3v2.3'].find((tag) => tag.id === 'GEOB')?.value).toMatchObject({
-        description: 'Serato Markers2',
-      });
-    });
-
-    it('keeps every picture byte for byte', async () => {
-      const { common } = await rewrite();
-
-      expect(common.picture?.map((picture) => picture.data)).toEqual([PNG, PNG]);
-    });
+    expect(splitLegacyId3Genres(common.genre, format.tagTypes)).toEqual(['Hip Hop', 'Rap']);
   });
 });

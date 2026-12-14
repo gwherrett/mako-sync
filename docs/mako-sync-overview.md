@@ -35,9 +35,9 @@ flowchart TD
         K2 --> L[Push to slskd as Searches]
     end
 
-    subgraph step5["Step 5: Process Downloads"]
-        M[Scan slskd Downloads] --> N[Map to Supergenres]
-        N --> O[Write Tags to Files]
+    subgraph step5["Step 5: Tag Downloads in MediaMonkey"]
+        M[Add Downloads to MediaMonkey] --> N[Mako Clean Maps to Supergenres]
+        N --> O[Write Grouping Tag]
         O --> P[MediaMonkey Organizes]
     end
 
@@ -79,8 +79,10 @@ Tracks you confirm as missing are listed under **Confirmed Missing**, grouped by
 
 **What you get:** One reviewed list of gaps across Spotify and vinyl, grouped by artist, with one-click push to slskd.
 
-### Step 5: Process Downloads
-After you download tracks in slskd, scan the downloads folder. Map genres and write the Supergenre to the Grouping (TIT1) tag, which is supported by all major DJ software and media players.
+### Step 5: Tag Downloads in MediaMonkey
+After you download tracks in slskd, add them to MediaMonkey, select them and run the **Mako Clean** add-on (**Edit Tags > Mako: Clean selected tracks**). It maps each track's genres with the genre map downloaded from Genre Tools and writes the Supergenre to the Grouping tag, which is supported by all major DJ software and media players. It handles MP3, FLAC and M4A.
+
+Mako Clean skips a track whose genre isn't mapped. Map the genre on the Genre Tools page, click **Download for MediaMonkey** again, save the file over `mako-genre-map.json`, and run Mako Clean again. See [MediaMonkey 5 Reference](reference/mediamonkey-5.md#mako-clean-add-on) to install it.
 
 **What you get:** Tagged files ready for organization, visible in Serato, Rekordbox, Traktor, MediaMonkey, and iTunes.
 
@@ -125,4 +127,4 @@ Matching uses normalized text comparison:
 5. **Review Matches** - Dashboard → Review Matches tab → "Load Review Queue" → confirm matches or confirm tracks missing
 6. **Configure slskd** - Install slskd, then Options page → slskd Integration → enter the API endpoint and key, and click Save ([slskd Reference](reference/slskd.md#set-up-a-new-machine))
 7. **Push to slskd** - Confirmed Missing → select artists → "Push to slskd", then download each track from slskd's Searches page
-8. **Process Downloads** - Dashboard → Downloads tab → Scan and write tags
+8. **Tag Downloads** - In MediaMonkey, select the new tracks → Edit Tags → Mako: Clean selected tracks → Apply ([install the add-on](reference/mediamonkey-5.md#install))

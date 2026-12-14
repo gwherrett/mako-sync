@@ -26,7 +26,6 @@ Key services (src/services/):
 - normalization.service.ts — text normalization for track matching
 - trackMatchingEngine.ts — 3-tier matching: exact → core title → fuzzy (FUZZY_MATCH_THRESHOLD guards the third tier)
 - metadataExtractor.ts — audio metadata extraction (MP3, FLAC, M4A) via music-metadata
-- downloadProcessor.service.ts — SuperGenre tag writing for all formats
 - spotifyAuthManager.service.ts — singleton; access only via getInstance()
 - sessionCache.service.ts — deduplicates getSession() calls; do not use in critical auth flows
 
@@ -54,7 +53,6 @@ Before proposing any option, check each of these. If an option would break one, 
 
 1. Check docs/plans/ for an existing plan that covers this feature or a closely related one. The following plans exist:
    - docs/plans/vinyl-collection.md — Vinyl Collection feature (backlog, MAK-51–63)
-   - docs/plans/flac-m4a-tag-writing-plan.md — FLAC/M4A tag writing (implemented)
    - docs/plans/remove-spotify-duplicates.md — Spotify duplicate removal (implemented)
    - docs/plans/test-improvement-plan.md — test coverage improvements
    - docs/plans/plan-ui-changes.md — UI improvement backlog

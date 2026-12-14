@@ -83,7 +83,7 @@ serve(async (req) => {
 
     // GET ?export=json - effective mapping for the Mako Clean MediaMonkey add-on.
     // A list of [genre, SuperGenre] pairs ordered by spotify_genre, keys lowercased and
-    // trimmed: the same map, in the same order, that Mako's Step 5 builds in useGenreMap.
+    // trimmed. mapToSuperGenre's partial match takes the first hit, so the order matters.
     if (req.method === 'GET' && url.searchParams.get('export') === 'json') {
       const PAGE_SIZE = 1000;
       const rows: { spotify_genre: string; super_genre: string | null }[] = [];
