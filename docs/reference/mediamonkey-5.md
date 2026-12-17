@@ -2,8 +2,8 @@
 
 > **Reference**: What MediaMonkey 5 can do for the MediaMonkey 5 Download Cleanup project, checked against the installed app and its add-on source.
 
-**Status**: Complete (add-on API answered; all in-app checks done)
-**Last Updated**: 21 November 2026
+**Status**: Add-on API and in-app checks complete. The [download workflow](#download-workflow-monitor-check-organize) is drafted and not yet run in the app
+**Last Updated**: 16 December 2026
 
 ---
 
@@ -34,7 +34,7 @@ The public API reference at <https://www.mediamonkey.com/docs/api/> no longer ha
 | Add-on removes one ID3 comment frame | **No.** Only the single Comment field, or a whole ID3v1 or ID3v2 tag | `fix_comments.py` stays in Python |
 | Packaging and install | `.mmip` (a renamed ZIP), installed from **Tools > Addons > Add** | MAK-197 |
 | Auto-Organize by Grouping | **Yes.** Grouping is an Auto-Organize mask field, confirmed in the app (check 6) | MAK-201 |
-| Auto-Organize skips a blank Grouping | **Yes,** with an auto-playlist "Grouping is not empty" as the rule's criteria (check 6) | MAK-201 |
+| Auto-Organize skips a blank Grouping | **Yes,** with an auto-playlist as the rule's criteria (check 6). "Grouping is not empty" alone also covers `C:\Supercollection`; use the playlist in [Set up once](#set-up-once) | MAK-201 |
 | Auto-Organize runs by itself | **Gold only** ("Automatically organize files (during scans or edits)"). This install is Gold and offers it (check 6) | MAK-201 |
 | Monitored folders | **Work here** with no Gold prompt (check 8) | MAK-201 |
 | Edition | **Gold**, build 2024.2.2.3222 | MAK-201, MAK-203 |
@@ -201,6 +201,137 @@ Download the map again after you change mappings in Mako. The add-on reads the f
 
 ---
 
+## Download workflow: monitor, check, organize
+
+Drafted for MAK-201 and MAK-198 on 16 December 2026 from MediaMonkey's source, its settings on this PC, and a read-only scan of the files. **Not yet run in the app.** Anything the source couldn't settle is under [Still to confirm in the app](#still-to-confirm-in-the-app).
+
+### What the settings are based on
+
+* **Supercrates has two folder levels, not one.** All 8,964 tracks (MP3, FLAC, M4A) are at `C:\Supercrates\<SuperGenre>\<Genre>\<Artist> - <Title>`. The top folder equals Grouping on 8,833 of them, the second folder equals Genre on 8,853, and the file name is `Artist - Title` on 8,798. Most of the other file names differ only in characters Windows doesn't allow.
+* **"Grouping is not empty" is too wide on its own.** MM's library has 39,904 tracks. 16,160 tracks outside Supercrates already have a Grouping, all of them in `C:\Supercollection`. A rule with only that condition would cover them too.
+* **Downloads often arrive with a Grouping.** 91 of the 92 files in the downloads folder have one, and 67 of those are SuperGenres with no Supercrates folder (Jazz, Rock, Indie-Alternative, Pop). So the playlist below lists the ten folders that exist. Everything else stays in downloads.
+* **Organize files (Ctrl+R) doesn't read the Auto-Organize rules.** The dialog uses the mask in its own **Destination** box and the tracks you selected (`dialogs\dlgAutoorganize.js`). When you organize by hand, the playlist is what keeps other tracks out.
+
+### Set up once
+
+**1. Monitored folder.** **File > Add/Rescan files to the Library**
+
+| Setting | Value |
+|---------|-------|
+| **Add location > Local storage** | `C:\Supercollection\99_TO_BE_CLEANED\Soulseek Downloads\complete` |
+| **Schedule** for that folder | **At startup & Continuously** |
+| **Media Type** for that folder | **Music** |
+| **Lookup missing information via Auto-tag** | Off (MAK-203 decides this) |
+| Other folders in the list | Leave unticked, or set to **Manual** |
+
+Click **Scan now** the first time, which also saves the list. Don't add the `downloading` folder: it holds unfinished files.
+
+**2. Library options.** **Tools > Options > Library**
+
+| Setting | Value | Now |
+|---------|-------|-----|
+| **Update file info from tags when rescanning files** | On | On |
+| **Only for files with changed timestamp or size** | On | On |
+| **Remove unavailable items** | Off | Off |
+| **Show scan results dialog** | Off, if the dialog gets in the way | On |
+
+**3. Auto-playlist "Ready for Supercrates".** Right-click **Playlists > New AutoPlaylist**. Both conditions must match:
+
+* **Path** contains `Soulseek Downloads\complete`
+* A nested condition where any one matches: **Grouping** is `Bass`, `Dance`, `Disco`, `Drum & Bass`, `Electronic`, `Hip Hop`, `House`, `Reggae-Dancehall`, `Soul-Funk` or `Urban` (one row each)
+
+Add a row when you add a top-level folder to Supercrates.
+
+**4. Destination mask.** Select a track in the playlist and press **Ctrl+R**. Set **Destination** to:
+
+```text
+C:\Supercrates\<Grouping>\<Genre>\<Artist> - <Title>
+```
+
+Pick the fields from the **>>** button so they are spelled the way MM expects. Choose **Move and rename files**, and tick **Delete emptied folders**. MM remembers the mask.
+
+**5. Collection "Downloads + Supercrates"**, for the duplicate check. **Tools > Options > Library > Collections & Views > New**. Either condition may match:
+
+* **Path** contains `C:\Supercrates`
+* **Path** contains `Soulseek Downloads\complete`
+
+The whole library isn't a useful scope: 5,066 of its tracks share an artist and title with another track. Within Supercrates alone it's 58.
+
+### For each batch of downloads
+
+1. **Wait for the tracks to appear** in MM. No manual scan is needed.
+2. **Fix Genre** where it's blank, or where it holds several genres. Leave one genre, spelled like its Supercrates folder. Genre becomes a folder name, so `Drum And Bass; Electronic` would create a new folder instead of using `Drum & Bass`. 13 of the 92 current downloads have more than one genre.
+3. **Run Mako Clean** and apply ([Use](#use)). Check the skipped tracks: one whose genre isn't mapped keeps the Grouping it arrived with.
+4. **Check for duplicates** (next section).
+5. **Organize.** Open **Ready for Supercrates**, select all and press **Ctrl+R**. Read the **New Path** column before you click OK. Every path should use a genre folder you recognise. Untick any track that doesn't.
+6. **Analyse the moved tracks in Serato** for BPM and key, then run Mako's Local scan.
+
+Don't run Organize on tracks already in Supercrates. 130 of them have a Grouping that differs from their folder, so they would move.
+
+### Check for duplicates
+
+Open the **Downloads + Supercrates** collection, then **Files to Edit > Duplicate Titles/Artists**. Show the **Path**, **Length** and **Bitrate** columns and sort by **Title**, so copies sit next to each other. Look only at pairs where one path is in the downloads folder.
+
+| Compare | Meaning | Do |
+|---------|---------|----|
+| Lengths within 5 seconds | Same version | Keep one copy, using the rule below |
+| Lengths further apart | Probably a different mix or edit | Keep both. Put the mix name in the download's Title so the file names differ |
+
+**Which copy to keep**, when it's the same version:
+
+1. Keep the Supercrates copy, unless the download is clearly better.
+2. "Clearly better" means FLAC against MP3 or M4A, or a bitrate at least 64 kbps higher in the same kind of file.
+3. If you keep the Supercrates copy, delete the download. If you keep the download, delete the Supercrates copy before you organize.
+
+A tie goes to the Supercrates copy because Serato has already analysed it and Mako may have a match confirmed against it. A replacement is a new file to both, so it needs analysing and may need its match confirming again.
+
+The 5 seconds is the figure Mako's matching uses (`LENGTH_AGREES_SECONDS` in `src/services/trackMatchingEngine.ts`).
+
+**What it won't catch.** The check needs the same artist and title text. In the current downloads it misses:
+
+* `Twilight's Last Gleaming`, because the Supercrates copy has a curly apostrophe
+* `Yesterday's Colours`, because the Supercrates copy has "(2015 Master)" in its title
+* `I Like To Move It (Erick More Club Mix)`, because the Supercrates copy has a featured artist and quotes round "More"
+
+It also won't show other mixes whose titles name the mix. For those, search the title in MM.
+
+**Don't use** these two for this job:
+
+* **Duplicate Titles** ignores the artist, so it's mostly noise.
+* **Duplicate Content** compares audio hashes or fingerprints, not artist and title. It needs **Analyze files for duplicates**, which is off here and slows scans down.
+
+**What to expect.** This count used the files' tags, outside MM, with all 92 downloads:
+
+| Compared against | Downloads that match | Length within 5 s |
+|------------------|----------------------|-------------------|
+| Supercrates | 6 | 2 |
+| The whole library | 14 | 8 |
+
+The 8 extra matches are six tracks by The Shins and two by St Germain. Their other copies are in `C:\Supercollection`.
+
+### Turn on automatic organizing later
+
+Leave it off until a few weeks of downloads have gone through cleanly by hand. Then, in **Tools > Options > Library > Auto-Organize**:
+
+1. **New** rule. Tick only the **Ready for Supercrates** playlist as the criteria, and use the same mask.
+2. Make sure it's the only rule.
+3. Tick **Automatically organize files (during scans or edits)** and **Delete emptied folders**.
+
+Before you do:
+
+* **It skips steps 2, 4 and 5 above.** A download that arrives with a Grouping such as `House` already matches the playlist, so it could move before its genre is checked, before Mako Clean runs and before the duplicate check.
+* **Never use "Grouping is not empty" alone as the criteria.** It would cover `C:\Supercollection` too.
+
+### Still to confirm in the app
+
+| Question | How to tell |
+|----------|-------------|
+| Does the duplicate view look only inside the collection? | If it lists a track with no partner, the partner is outside the collection and MM is checking the whole library |
+| What does MM do when the destination file already exists? | Organize a copy of a track that's already there, and read **New Path** |
+| How does the condition editor word "Grouping is"? | Note the operator name when you build the playlist |
+
+---
+
 ## What this means for the Phase 2 and 3 issues
 
 A first read, to help with the human review step. You decide each one.
@@ -208,9 +339,9 @@ A first read, to help with the human review step. You decide each one.
 * **MAK-197 (add-on with preview and apply):** possible as planned. Menu action on the selected tracks, `commitAsync()` to save. A Grouping edit in MM keeps Serato's BPM and key (check 4).
 * **MAK-199 (Grouping from the map):** possible. Write `track.groupDesc`. Read the map with `loadTextFromFileAsync`. Split `track.genre` on `"; "` before mapping. MM writes several genres as separate TCON values (check 2).
 * **MAK-200 ("Mixed by" from Album Artist):** possible. Write `track.albumArtist`.
-* **MAK-201 (monitored folder and Auto-Organize):** possible as planned. This install is Gold and offers "organize during scans or edits" (checks 1 and 6). The Grouping mask works, and an auto-playlist "Grouping is not empty" skips untagged tracks (check 6). A monitored-folder scan fires `trackAdded` with the tags already read, so the add-on can run on new tracks (check 7); it must ignore its own writes (see the caution above). MM doesn't see tag edits from other tools until a rescan (check 5). If Mako Step 5 writes Grouping, rescan before MM organizes on it.
+* **MAK-201 (monitored folder and Auto-Organize):** possible as planned. This install is Gold and offers "organize during scans or edits" (checks 1 and 6). The Grouping mask works, and an auto-playlist skips untagged tracks (check 6). Settings: [Download workflow](#download-workflow-monitor-check-organize). A monitored-folder scan fires `trackAdded` with the tags already read, so the add-on can run on new tracks (check 7); it must ignore its own writes (see the caution above). MM doesn't see tag edits from other tools until a rescan (check 5). If Mako Step 5 writes Grouping, rescan before MM organizes on it.
 * **MAK-202 (M4A Grouping):** a Grouping set in MM's UI on an M4A reaches Mako as the SuperGenre (check 3). A write from the add-on is untested on M4A.
-* **MAK-198 (duplicates):** the duplicate-content view ran with no Gold prompt (check 8d), and its code has no Gold check.
+* **MAK-198 (duplicates):** the duplicate-content view ran with no Gold prompt (check 8d), and its code has no Gold check. The workflow uses **Duplicate Titles/Artists** instead: see [Check for duplicates](#check-for-duplicates).
 * **MAK-203 (web lookup):** looking up during a scan needs Gold, which this install has (check 1). Auto-tag from web ran past the first batch with no prompt (check 8c).
 
 ---
