@@ -15,6 +15,21 @@ const makeQuery = () => {
 };
 
 describe('genreMapping SuperDJ group', () => {
+  it('is the ten SuperGenres with a Supercrates folder', () => {
+    expect(DANCE_SUPER_GENRES).toEqual([
+      'Bass',
+      'Dance',
+      'Disco',
+      'Drum & Bass',
+      'Electronic',
+      'Hip Hop',
+      'House',
+      'Reggae-Dancehall',
+      'Soul-Funk',
+      'Urban',
+    ]);
+  });
+
   describe('applySuperGenreFilter', () => {
     it('expands the SuperDJ sentinel into an .in() match on the group', () => {
       const query = makeQuery();
