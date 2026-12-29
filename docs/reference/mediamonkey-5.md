@@ -191,11 +191,33 @@ M4A gets Grouping the same way as MP3 and FLAC, because MM writes the tag (MAK-2
 
 Download the map again after you change mappings in Mako. The add-on reads the file on every run, and the preview shows when the map was exported.
 
+### Test: can an add-on move files? (MAK-246)
+
+**Not run yet.** The Organize dialog moves files with `app.trackOperation.autoOrganize(tracks, newNames, isMoving, addToLib, removeEmpty)` (`dialogs\dlgAutoorganize.js:169`). It runs in the background, and the source doesn't show how it reports a failure. The temporary add-on in `mediamonkey/move-test/` calls it on copies and logs the result. It refuses tracks outside a `mako-move-test\source` folder.
+
+1. Install `mako-move-test.mmip` (**Tools > Addons > Add**).
+2. Add the `mako-move-test\source` folder to the library (**File > Add/Rescan files to the Library**).
+3. Play the track titled `TEST in use` and pause it.
+4. Select all the `TEST` tracks and choose **Edit Tags > Mako: Move test (copies only)**. It takes up to 30 seconds.
+5. Read `mako-move-test\move-test-log.txt`, and check the tracks in MediaMonkey still play from their new paths.
+6. Remove the add-on.
+
 ### Use
 
 1. Select tracks and choose **Edit Tags > Mako: Clean selected tracks...**.
 2. The preview lists every change: track, file, field, current value, new value, and whether it overwrites a value. Tracks no rule changed are listed with the reason. Nothing is written yet.
 3. Click **Apply**. The add-on runs the rules again on the tags as they are at that moment, then saves each changed track with `commitAsync()`. Tracks with no change aren't rewritten. A summary shows how many tracks were changed, unchanged, skipped and failed, with the reasons.
+
+**Ready folders in the preview** (MAK-247). For tracks inside the downloads folder, the preview also shows where each one would go. Apply doesn't move files yet (MAK-248).
+
+| Track | Would go to |
+|-------|-------------|
+| One genre that maps to a SuperDJ SuperGenre (the ten with a Supercrates folder) | `C:\Supercrates\0_READY\<SuperGenre>\<Genre>\<Artist> - <Title>` |
+| Several genres, any of them mapping to one of those ten | Stays: keep one genre, then run again |
+| Maps to any other SuperGenre | `C:\Supercollection\0_READY\<SuperGenre>\<Album Artist>\<Album>\<file name>`, with `Compilations` as the artist folder for Various Artists |
+| Blank, unmapped or only partly matching genre | Stays, with the reason |
+
+A track also stays when its new path already exists, or when another selected track would get the same one. Tracks outside the downloads folder only get Grouping. The three folders are in the add-on's settings.
 
 **Not done by the add-on:** Album Artist (see above), comment frames (`fix_comments.py` stays in Python) and running by itself when tracks arrive (MAK-201).
 

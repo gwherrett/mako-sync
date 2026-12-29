@@ -4,13 +4,28 @@
  * The key must match SETTINGS_KEY in src/actions_add.ts.
  */
 
+// Keep in step with DEFAULT_FOLDERS in src/core/settings.ts.
+var DEFAULTS = {
+    mapPath: '',
+    downloadsFolder: 'C:\\Supercollection\\99_TO_BE_CLEANED\\Soulseek Downloads\\complete',
+    supercratesReady: 'C:\\Supercrates\\0_READY',
+    supercollectionReady: 'C:\\Supercollection\\0_READY'
+};
+
+function readSettings() {
+    return Object.assign({}, DEFAULTS, app.getValue('makoClean_settings', {}));
+}
+
 window.configInfo = {
 
     load: function (panel, addon) {
         var UI = getAllUIElements(panel);
-        var settings = app.getValue('makoClean_settings', { mapPath: '' });
+        var settings = readSettings();
 
         UI.editMapPath.controlClass.value = settings.mapPath || '';
+        UI.editDownloads.controlClass.value = settings.downloadsFolder;
+        UI.editSupercrates.controlClass.value = settings.supercratesReady;
+        UI.editSupercollection.controlClass.value = settings.supercollectionReady;
 
         app.listen(UI.btnBrowseMap, 'click', function () {
             app.utils.dialogOpenFile('', 'json', 'JSON file (*.json)|*.json|All files (*.*)|*.*', 'Select the Mako genre map').then(function (filename) {
@@ -22,6 +37,12 @@ window.configInfo = {
 
     save: function (panel, addon) {
         var UI = getAllUIElements(panel);
-        app.setValue('makoClean_settings', { mapPath: String(UI.editMapPath.controlClass.value || '').trim() });
+        var text = function (edit) { return String(edit.controlClass.value || '').trim(); };
+        app.setValue('makoClean_settings', {
+            mapPath: text(UI.editMapPath),
+            downloadsFolder: text(UI.editDownloads),
+            supercratesReady: text(UI.editSupercrates),
+            supercollectionReady: text(UI.editSupercollection)
+        });
     }
 };

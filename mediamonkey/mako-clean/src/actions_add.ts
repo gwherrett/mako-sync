@@ -9,6 +9,7 @@
  * API names come from docs/reference/mediamonkey-5.md.
  */
 
+import { holdConflicts } from './core/destination';
 import { cleanPath, parseGenreMapExport, type GenreMapExport } from './core/genreMap';
 import {
   buildPreviewPayload,
@@ -18,6 +19,7 @@ import {
   summarizeApply,
 } from './core/runner';
 import { RULES } from './core/rules';
+import { moveFolders, type SavedSettings } from './core/settings';
 import type { EditableField, RuleContext, TrackInput, TrackPlan } from './core/types';
 
 const SETTINGS_KEY = 'makoClean_settings';
@@ -55,9 +57,12 @@ function genreSeparator(): string {
   return DEFAULT_SEPARATOR;
 }
 
+function savedSettings(): SavedSettings {
+  return app.getValue<SavedSettings>(SETTINGS_KEY, {});
+}
+
 async function loadGenreMap(): Promise<GenreMapExport> {
-  const settings = app.getValue(SETTINGS_KEY, { mapPath: '' });
-  const mapPath = cleanPath(settings.mapPath || '');
+  const mapPath = cleanPath(savedSettings().mapPath || '');
   if (!mapPath) {
     throw new Error(`No genre map file is set. ${SETTINGS_HINT}`);
   }
@@ -88,6 +93,12 @@ function toInput(track: MMTrack): TrackInput {
       grouping: track.groupDesc || '',
       albumArtist: track.albumArtist || '',
     },
+    source: {
+      path,
+      artist: track.artist || '',
+      title: track.title || '',
+      album: track.album || '',
+    },
   };
 }
 
@@ -107,6 +118,17 @@ function eachTrack(list: MMTrackList, fn: (track: MMTrack) => void | Promise<voi
       resolve
     );
   });
+}
+
+/** Keep tracks whose destination is taken where they are. */
+async function checkDestinations(plans: TrackPlan[]): Promise<TrackPlan[]> {
+  const existing: string[] = [];
+  for (const { destination } of plans) {
+    if (destination?.kind === 'move' && (await app.filesystem.fileExistsAsync(destination.to))) {
+      existing.push(destination.to);
+    }
+  }
+  return holdConflicts(plans, existing);
 }
 
 /**
@@ -153,13 +175,13 @@ async function cleanSelectedTracks(): Promise<void> {
     return;
   }
 
-  const ctx: RuleContext = { genreMap: genreMap.map, genreSeparator: genreSeparator() };
+  const ctx: RuleContext = { genreMap: genreMap.map, genreSeparator: genreSeparator(), folders: moveFolders(savedSettings()) };
   const plans: TrackPlan[] = [];
   await eachTrack(list, (track) => {
     plans.push(planTrack(toInput(track), RULES, ctx));
   });
 
-  const payload = buildPreviewPayload(plans, genreMap.exportedAt);
+  const payload = buildPreviewPayload(await checkDestinations(plans), genreMap.exportedAt);
   uitools.openDialog(
     'dlgMakoCleanPreview',
     {

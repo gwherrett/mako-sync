@@ -41,7 +41,29 @@ export interface RuleContext {
   genreMap: Map<string, string>;
   /** MediaMonkey's multi-value separator, e.g. "; " */
   genreSeparator: string;
+  /** Where cleaned downloads go. Without it, no destination is worked out. */
+  folders?: MoveFolders;
 }
+
+export interface MoveFolders {
+  /** Only tracks inside this folder get a destination */
+  downloads: string;
+  supercrates: string;
+  supercollection: string;
+}
+
+/** What a destination needs besides the fields the rules see */
+export interface TrackSource {
+  path: string;
+  artist: string;
+  title: string;
+  album: string;
+}
+
+export type Destination =
+  | { kind: 'move'; target: 'Supercrates' | 'Supercollection'; to: string }
+  /** `reason` is left out when a rule's skipReason already explains it */
+  | { kind: 'stay'; reason?: string };
 
 /** A cleanup rule: track fields in, proposed changes out. */
 export interface Rule {
@@ -56,6 +78,7 @@ export interface TrackInput {
   /** File name, to tell apart tracks with the same artist and title */
   file: string;
   fields: TrackFields;
+  source?: TrackSource;
 }
 
 export interface FieldChange {
@@ -71,4 +94,6 @@ export interface TrackPlan {
   file: string;
   changes: FieldChange[];
   skipReasons: string[];
+  /** Left out for a track outside the downloads folder */
+  destination?: Destination;
 }
