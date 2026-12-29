@@ -197,10 +197,9 @@ Download the map again after you change mappings in Mako. The add-on reads the f
 
 1. Install `mako-move-test.mmip` (**Tools > Addons > Add**).
 2. Add the `mako-move-test\source` folder to the library (**File > Add/Rescan files to the Library**).
-3. Play the track titled `TEST in use` and pause it.
-4. Select all the `TEST` tracks and choose **Edit Tags > Mako: Move test (copies only)**. It takes up to 30 seconds.
-5. Read `mako-move-test\move-test-log.txt`, and check the tracks in MediaMonkey still play from their new paths.
-6. Remove the add-on.
+3. Select the four `TEST` tracks and choose **Edit Tags > Mako: Move test (copies only)**. Wait for the "Finished" message, up to 30 seconds.
+
+The results are in `mako-move-test\move-test-log.txt`. Remove the add-on afterwards. Moving a file that's in use isn't tested.
 
 ### Use
 
