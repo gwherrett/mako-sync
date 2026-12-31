@@ -23,6 +23,14 @@ interface MMTrackList {
   whenLoaded(): Promise<unknown>;
 }
 
+interface MMNewTrackList extends MMTrackList {
+  add(track: MMTrack): void;
+}
+
+interface MMStringList {
+  add(text: string): void;
+}
+
 interface MMDialog {
   modalResult: number;
 }
@@ -42,6 +50,20 @@ declare const app: {
   filesystem: {
     fileExistsAsync(path: string): Promise<boolean>;
     loadTextFromFileAsync(path: string): Promise<string>;
+    saveTextToFileAsync(path: string, text: string): Promise<unknown>;
+  };
+  utils: {
+    createTracklist(): MMNewTrackList;
+  };
+  trackOperation: {
+    /** Runs in the background and returns nothing. Asks before overwriting a file (MAK-246). */
+    autoOrganize(
+      tracks: MMNewTrackList,
+      newPaths: MMStringList,
+      isMoving: boolean,
+      addToLibrary: boolean,
+      removeEmptiedFolders: boolean
+    ): void;
   };
 };
 
@@ -57,6 +79,8 @@ declare const uitools: {
 };
 
 declare const actions: Record<string, MMAction>;
+
+declare function newStringList(): MMStringList;
 
 declare function listAsyncForEach(
   list: MMTrackList,

@@ -1,9 +1,0 @@
-{
-    "title": "Mako Move Test",
-    "id": "makoMoveTest",
-    "description": "Temporary test for MAK-246: moves copies inside a mako-move-test folder and writes a log. Remove it afterwards.",
-    "version": "0.1.0",
-    "type": "metadata",
-    "author": "Mako-Sync",
-    "minAppVersion": "5.0.0"
-}

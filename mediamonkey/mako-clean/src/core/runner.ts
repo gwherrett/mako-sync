@@ -159,6 +159,19 @@ export function escapeHtml(text: string): string {
 
 const MAX_SUMMARY_NOTES = 25;
 
+/** A heading and up to MAX_SUMMARY_NOTES notes, or nothing for an empty list. */
+export function formatNotesHtml(title: string, notes: Note[]): string[] {
+  if (notes.length === 0) return [];
+  const lines = ['', `<b>${title}</b>`];
+  for (const note of notes.slice(0, MAX_SUMMARY_NOTES)) {
+    lines.push(`${escapeHtml(note.track)} (${escapeHtml(note.file)}): ${escapeHtml(note.reason)}`);
+  }
+  if (notes.length > MAX_SUMMARY_NOTES) {
+    lines.push(`... and ${notes.length - MAX_SUMMARY_NOTES} more`);
+  }
+  return lines;
+}
+
 /** The message shown after Apply. MediaMonkey's messageDlg renders HTML. */
 export function formatSummaryHtml(summary: ApplySummary): string {
   const lines = [
@@ -173,16 +186,7 @@ export function formatSummaryHtml(summary: ApplySummary): string {
     ['Skipped', summary.skipped],
     ['Changed, with a note', summary.notes],
   ];
-  for (const [title, list] of sections) {
-    if (list.length === 0) continue;
-    lines.push('', `<b>${title}</b>`);
-    for (const note of list.slice(0, MAX_SUMMARY_NOTES)) {
-      lines.push(`${escapeHtml(note.track)} (${escapeHtml(note.file)}): ${escapeHtml(note.reason)}`);
-    }
-    if (list.length > MAX_SUMMARY_NOTES) {
-      lines.push(`... and ${list.length - MAX_SUMMARY_NOTES} more`);
-    }
-  }
+  for (const [title, list] of sections) lines.push(...formatNotesHtml(title, list));
 
   return lines.join('<br>');
 }

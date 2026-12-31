@@ -11,6 +11,7 @@
 
 import { holdConflicts } from './core/destination';
 import { cleanPath, parseGenreMapExport, type GenreMapExport } from './core/genreMap';
+import { formatMovesHtml, summarizeMoves, waitForMoves, type PendingMove } from './core/moves';
 import {
   buildPreviewPayload,
   escapeHtml,
@@ -131,18 +132,84 @@ async function checkDestinations(plans: TrackPlan[]): Promise<TrackPlan[]> {
   return holdConflicts(plans, existing);
 }
 
+const MARKER_FILE = 'mako-keep-this-folder.txt';
+const MARKER_TEXT =
+  'Mako Clean keeps this file here so MediaMonkey does not delete the downloads folder when it is emptied.';
+
+/**
+ * Move tracks with the call MediaMonkey's Organize dialog uses, so library entries
+ * follow the files. What MAK-246 found about it shapes this function:
+ * - it asks before overwriting an existing file, and a yes replaces that file, so
+ *   callers must pass plans that have just been through checkDestinations
+ * - it deletes every folder it empties, including the downloads folder itself, so a
+ *   marker file keeps that one from being empty
+ * - it returns nothing, so each file is checked afterwards
+ */
+async function moveTracks(
+  plans: TrackPlan[],
+  tracks: ReadonlyMap<string, MMTrack>,
+  downloads: string
+): Promise<{ failures: Map<string, string>; warning: string }> {
+  const failures = new Map<string, string>();
+  const moves: PendingMove[] = [];
+  const list = app.utils.createTracklist();
+  const names = newStringList();
+  for (const { id, destination } of plans) {
+    const track = tracks.get(id);
+    if (destination?.kind !== 'move' || !track) continue;
+    moves.push({ id, from: track.path, to: destination.to });
+    list.add(track);
+    names.add(destination.to);
+  }
+  if (moves.length === 0) return { failures, warning: '' };
+
+  const marker = `${downloads.replace(/[\\/]+$/, '')}\\${MARKER_FILE}`;
+  let hasMarker = false;
+  try {
+    await app.filesystem.saveTextToFileAsync(marker, MARKER_TEXT);
+    hasMarker = await app.filesystem.fileExistsAsync(marker);
+  } catch {
+    // Without the marker, leave emptied folders in place
+  }
+
+  try {
+    app.trackOperation.autoOrganize(list, names, true, false, hasMarker);
+  } catch (err) {
+    for (const { id } of moves) failures.set(id, `Move failed: ${errorText(err)}`);
+    return { failures, warning: '' };
+  }
+
+  await waitForMoves(moves, {
+    currentPath: (id) => tracks.get(id)?.path ?? '',
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  });
+
+  for (const { id, from, to } of moves) {
+    if (!(await app.filesystem.fileExistsAsync(to))) {
+      failures.set(id, `Not at its new path: ${to}`);
+    } else if (await app.filesystem.fileExistsAsync(from)) {
+      failures.set(id, `Still in downloads as well as at ${to}`);
+    }
+  }
+  const lost = hasMarker && !(await app.filesystem.fileExistsAsync(marker));
+  return { failures, warning: lost ? `The downloads folder may have been deleted. Check that it exists: ${downloads}` : '' };
+}
+
 /**
  * Apply runs the rules again on each track rather than reusing the preview's plan,
  * so it works from the tags as they are at that moment. It saves each changed track
- * on its own, so tracks with no change aren't rewritten.
+ * on its own, so tracks with no change aren't rewritten. Then it moves the tracks that
+ * have a ready folder, except any whose save failed.
  */
 async function applyChanges(list: MMTrackList, ctx: RuleContext): Promise<string> {
   const plans: TrackPlan[] = [];
   const failures = new Map<string, string>();
+  const tracks = new Map<string, MMTrack>();
 
   await eachTrack(list, async (track) => {
     const plan = planTrack(toInput(track), RULES, ctx);
     plans.push(plan);
+    tracks.set(plan.id, track);
     if (plan.changes.length === 0) return;
     try {
       track.beginUpdate();
@@ -156,7 +223,17 @@ async function applyChanges(list: MMTrackList, ctx: RuleContext): Promise<string
     }
   });
 
-  return formatSummaryHtml(summarizeApply(plans, failures));
+  const checked = await checkDestinations(plans);
+  const moved = await moveTracks(
+    checked.filter((plan) => !failures.has(plan.id)),
+    tracks,
+    ctx.folders?.downloads ?? ''
+  );
+
+  return (
+    formatSummaryHtml(summarizeApply(plans, failures)) +
+    formatMovesHtml(summarizeMoves(checked, failures, moved.failures), moved.warning)
+  );
 }
 
 async function cleanSelectedTracks(): Promise<void> {

@@ -47,7 +47,7 @@ function renderHeader(header, payload) {
     addLine(header, 'Genre map exported: ' + formatDate(payload.mapExportedAt));
     addLine(header, count(payload.trackCount, 'track') + ' selected. ' +
         count(payload.rows.length, 'change') + ' on ' + count(payload.changedTrackCount, 'track') + '.');
-    addLine(header, 'Nothing is written until you click Apply.', 'unimportantText');
+    addLine(header, 'Nothing is written or moved until you click Apply.', 'unimportantText');
 }
 
 function addCell(row, text, tag) {
@@ -92,8 +92,8 @@ function renderContent(content, payload) {
     }
 
     if (payload.moves.length > 0) {
-        addHeading(content, 'Ready folders (' + payload.moves.length + '): preview only, Apply does not move files yet');
-        addTable(content, ['Track', 'File', 'Would go to'],
+        addHeading(content, 'Ready folders (' + payload.moves.length + '): Apply moves these files');
+        addTable(content, ['Track', 'File', 'Moves to'],
             payload.moves.map(function (m) { return [m.track, m.file, m.to]; }));
     }
 

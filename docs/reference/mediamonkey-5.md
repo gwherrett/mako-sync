@@ -191,25 +191,30 @@ M4A gets Grouping the same way as MP3 and FLAC, because MM writes the tag (MAK-2
 
 Download the map again after you change mappings in Mako. The add-on reads the file on every run, and the preview shows when the map was exported.
 
-### Test: can an add-on move files? (MAK-246)
+### Can an add-on move files? (MAK-246)
 
-**Not run yet.** The Organize dialog moves files with `app.trackOperation.autoOrganize(tracks, newNames, isMoving, addToLib, removeEmpty)` (`dialogs\dlgAutoorganize.js:169`). It runs in the background, and the source doesn't show how it reports a failure. The temporary add-on in `mediamonkey/move-test/` calls it on copies and logs the result. It refuses tracks outside a `mako-move-test\source` folder.
+**Yes,** with the call the Organize dialog uses: `app.trackOperation.autoOrganize(tracks, newNames, isMoving, addToLib, removeEmpty)` (`dialogs\dlgAutoorganize.js:169`). Tested in the app on 30 December 2026 with a temporary add-on, on copies of two MP3s, a FLAC and an M4A.
 
-1. Install `mako-move-test.mmip` (**Tools > Addons > Add**).
-2. Add the `mako-move-test\source` folder to the library (**File > Add/Rescan files to the Library**).
-3. Select the four `TEST` tracks and choose **Edit Tags > Mako: Move test (copies only)**. Wait for the "Finished" message, up to 30 seconds.
+| Question | Answer |
+|----------|--------|
+| Does it create missing folders? | **Yes** |
+| Does the library entry follow the file? | **Yes.** `track.path` changes and `track.id` stays the same |
+| MP3, FLAC and M4A? | **All three** |
+| Destination already exists? | **MM asks.** If you approve, the existing file is replaced |
+| Does it return anything to wait on? | **No,** it returns `undefined`. `track.path` changes once the move is done |
+| What does `removeEmpty` delete? | Every folder the move empties, **including the top folder the tracks came from** |
 
-The results are in `mako-move-test\move-test-log.txt`. Remove the add-on afterwards. Moving a file that's in use isn't tested.
+All four paths changed about 7 seconds after the call, which includes answering the overwrite question. Not tested: a file that's in use, a move to another drive, and whether a folder that still holds a non-audio file is kept.
 
 ### Use
 
 1. Select tracks and choose **Edit Tags > Mako: Clean selected tracks...**.
 2. The preview lists every change: track, file, field, current value, new value, and whether it overwrites a value. Tracks no rule changed are listed with the reason. Nothing is written yet.
-3. Click **Apply**. The add-on runs the rules again on the tags as they are at that moment, then saves each changed track with `commitAsync()`. Tracks with no change aren't rewritten. A summary shows how many tracks were changed, unchanged, skipped and failed, with the reasons.
+3. Click **Apply**. The add-on runs the rules again on the tags as they are at that moment, then saves each changed track with `commitAsync()`. Tracks with no change aren't rewritten. It then moves the tracks that have a ready folder. If a track's save fails, it isn't moved. A summary shows how many tracks were changed, unchanged, skipped, failed, moved and left in downloads, with the reasons.
 
-**Ready folders in the preview** (MAK-247). For tracks inside the downloads folder, the preview also shows where each one would go. Apply doesn't move files yet (MAK-248).
+**Ready folders** (MAK-247, MAK-248). For tracks inside the downloads folder, the preview shows where each one goes, and Apply moves it there after saving its tags.
 
-| Track | Would go to |
+| Track | Goes to |
 |-------|-------------|
 | One genre that maps to a SuperDJ SuperGenre (the ten with a Supercrates folder) | `C:\Supercrates\0_READY\<SuperGenre>\<Genre>\<Artist> - <Title>` |
 | Several genres, any of them mapping to one of those ten | Stays: keep one genre, then run again |
@@ -218,19 +223,21 @@ The results are in `mako-move-test\move-test-log.txt`. Remove the add-on afterwa
 
 A track also stays when its new path already exists, or when another selected track would get the same one. Tracks outside the downloads folder only get Grouping. The three folders are in the add-on's settings.
 
+Apply puts `mako-keep-this-folder.txt` in the downloads folder so MM doesn't delete that folder when it's emptied. Leave the file there. After the move, Apply checks every file and lists any it can't confirm.
+
 **Not done by the add-on:** Album Artist (see above), comment frames (`fix_comments.py` stays in Python) and running by itself when tracks arrive (MAK-201).
 
 ---
 
 ## Download workflow: monitor, check, organize
 
-Drafted for MAK-201 and MAK-198 on 16 December 2026 from MediaMonkey's source, its settings on this PC, and a read-only scan of the files. **Not yet run in the app.** Anything the source couldn't settle is under [Still to confirm in the app](#still-to-confirm-in-the-app).
+Drafted for MAK-201 and MAK-198 on 16 December 2026, and changed for the ready folders in MAK-248, from MediaMonkey's source, its settings on this PC, and a read-only scan of the files. **Not yet run in the app.** Anything the source couldn't settle is under [Still to confirm in the app](#still-to-confirm-in-the-app).
 
 ### What the settings are based on
 
 * **Supercrates has two folder levels, not one.** All 8,964 tracks (MP3, FLAC, M4A) are at `C:\Supercrates\<SuperGenre>\<Genre>\<Artist> - <Title>`. The top folder equals Grouping on 8,833 of them, the second folder equals Genre on 8,853, and the file name is `Artist - Title` on 8,798. Most of the other file names differ only in characters Windows doesn't allow.
 * **"Grouping is not empty" is too wide on its own.** MM's library has 39,904 tracks. 16,160 tracks outside Supercrates already have a Grouping, all of them in `C:\Supercollection`. A rule with only that condition would cover them too.
-* **Downloads often arrive with a Grouping.** 91 of the 92 files in the downloads folder have one, and 67 of those are SuperGenres with no Supercrates folder (Jazz, Rock, Indie-Alternative, Pop). So the playlist below lists the ten folders that exist. Everything else stays in downloads.
+* **Downloads often arrive with a Grouping.** 91 of the 92 files in the downloads folder have one, and 67 of those are SuperGenres with no Supercrates folder (Jazz, Rock, Indie-Alternative, Pop). Mako Clean replaces the Grouping from the genre, and sends only the ten SuperGenres with a folder to Supercrates.
 * **Organize files (Ctrl+R) doesn't read the Auto-Organize rules.** The dialog uses the mask in its own **Destination** box and the tracks you selected (`dialogs\dlgAutoorganize.js`). When you organize by hand, the playlist is what keeps other tracks out.
 
 ### Set up once
@@ -256,12 +263,9 @@ Click **Scan now** the first time, which also saves the list. Don't add the `dow
 | **Remove unavailable items** | Off | Off |
 | **Show scan results dialog** | Off, if the dialog gets in the way | On |
 
-**3. Auto-playlist "Ready for Supercrates".** Right-click **Playlists > New AutoPlaylist**. Both conditions must match:
+**3. Auto-playlist "Ready for Supercrates".** Right-click **Playlists > New AutoPlaylist**. Mako Clean has already sorted these tracks, so one condition is enough:
 
-* **Path** contains `Soulseek Downloads\complete`
-* A nested condition where any one matches: **Grouping** is `Bass`, `Dance`, `Disco`, `Drum & Bass`, `Electronic`, `Hip Hop`, `House`, `Reggae-Dancehall`, `Soul-Funk` or `Urban` (one row each)
-
-Add a row when you add a top-level folder to Supercrates.
+* **Path** contains `Supercrates\0_READY`
 
 **4. Destination mask.** Select a track in the playlist and press **Ctrl+R**. Set **Destination** to:
 
@@ -273,7 +277,7 @@ Pick the fields from the **>>** button so they are spelled the way MM expects. C
 
 **5. Collection "Downloads + Supercrates"**, for the duplicate check. **Tools > Options > Library > Collections & Views > New**. Either condition may match:
 
-* **Path** contains `C:\Supercrates`
+* **Path** contains `C:\Supercrates` (this includes `0_READY`)
 * **Path** contains `Soulseek Downloads\complete`
 
 The whole library isn't a useful scope: 5,066 of its tracks share an artist and title with another track. Within Supercrates alone it's 58.
@@ -281,17 +285,17 @@ The whole library isn't a useful scope: 5,066 of its tracks share an artist and 
 ### For each batch of downloads
 
 1. **Wait for the tracks to appear** in MM. No manual scan is needed.
-2. **Fix Genre** where it's blank, or where it holds several genres. Leave one genre, spelled like its Supercrates folder. Genre becomes a folder name, so `Drum And Bass; Electronic` would create a new folder instead of using `Drum & Bass`. 13 of the 92 current downloads have more than one genre.
-3. **Run Mako Clean** and apply ([Use](#use)). Check the skipped tracks: one whose genre isn't mapped keeps the Grouping it arrived with.
+2. **Run Mako Clean** on them ([Use](#use)). Check **Moves to** in the preview: every Supercrates path should use a genre folder you recognise. Then Apply.
+3. **Fix what stayed.** The summary gives each reason. For a track with several genres, leave one, spelled like its Supercrates folder (`Drum & Bass`, not `Drum And Bass`). For a blank or partly matching genre, correct it. Then run Mako Clean on those again.
 4. **Check for duplicates** (next section).
-5. **Organize.** Open **Ready for Supercrates**, select all and press **Ctrl+R**. Read the **New Path** column before you click OK. Every path should use a genre folder you recognise. Untick any track that doesn't.
+5. **Organize the DJ tracks.** Open **Ready for Supercrates**, select all and press **Ctrl+R**. Read the **New Path** column before you click OK. The path should only lose `0_READY`. For `C:\Supercollection\0_READY`, move artist folders to `1_Artists` and album folders under `Compilations` to `2_COMPILATIONS`, inside MM so the library follows.
 6. **Analyse the moved tracks in Serato** for BPM and key, then run Mako's Local scan.
 
 Don't run Organize on tracks already in Supercrates. 130 of them have a Grouping that differs from their folder, so they would move.
 
 ### Check for duplicates
 
-Open the **Downloads + Supercrates** collection, then **Files to Edit > Duplicate Titles/Artists**. Show the **Path**, **Length** and **Bitrate** columns and sort by **Title**, so copies sit next to each other. Look only at pairs where one path is in the downloads folder.
+Open the **Downloads + Supercrates** collection, then **Files to Edit > Duplicate Titles/Artists**. Show the **Path**, **Length** and **Bitrate** columns and sort by **Title**, so copies sit next to each other. Look only at pairs where one path is in `0_READY` or the downloads folder.
 
 | Compare | Meaning | Do |
 |---------|---------|----|
@@ -340,7 +344,7 @@ Leave it off until a few weeks of downloads have gone through cleanly by hand. T
 
 Before you do:
 
-* **It skips steps 2, 4 and 5 above.** A download that arrives with a Grouping such as `House` already matches the playlist, so it could move before its genre is checked, before Mako Clean runs and before the duplicate check.
+* **It skips steps 4 and 5 above.** Mako Clean puts a track in `0_READY`, so it would move on before the duplicate check and before you read **New Path**.
 * **Never use "Grouping is not empty" alone as the criteria.** It would cover `C:\Supercollection` too.
 
 ### Still to confirm in the app
@@ -348,8 +352,6 @@ Before you do:
 | Question | How to tell |
 |----------|-------------|
 | Does the duplicate view look only inside the collection? | If it lists a track with no partner, the partner is outside the collection and MM is checking the whole library |
-| What does MM do when the destination file already exists? | Organize a copy of a track that's already there, and read **New Path** |
-| How does the condition editor word "Grouping is"? | Note the operator name when you build the playlist |
 
 ---
 
