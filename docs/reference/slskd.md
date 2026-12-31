@@ -11,7 +11,7 @@
 
 This is the one place for slskd: install, config, connecting Mako, the push, and downloading what Mako pushes. Read it to set up a new machine, or before you change `src/services/slskdClient.service.ts` or the push in Review Matches.
 
-How it fits together: Mako calls slskd's REST API from the browser, on the PC that runs slskd. A push starts one slskd search per track (`Artist - Title`), or one per album (`Artist - Album`). slskd has no wishlist and downloads nothing by itself, so you pick and download the files on slskd's Searches page. They land in the downloads folder, which the MediaMonkey 5 Cleanup project picks up from there.
+How it fits together: Mako calls slskd's REST API from the browser, on the PC that runs slskd. A push starts one slskd search per track (`Artist - Title`), or one per album (`Artist - Album`). slskd has no wishlist and downloads nothing by itself, so you pick and download the files on slskd's Searches page. They land in the downloads folder, which MediaMonkey monitors ([download workflow](mediamonkey-5.md#download-workflow-monitor-check-organize)).
 
 **Version:** slskd **0.26.2** (released 23 October 2026, commit `e472ecd`). The facts in [How slskd behaves](#how-slskd-behaves) come from reading its source and docs. Items marked **confirmed live** were checked against the slskd installed on this PC in November 2026.
 
@@ -63,7 +63,7 @@ Installed on this PC on 14 November 2026 (MAK-212):
 | Program files | `C:\Tools\slskd`. No version in the folder name, so the startup task path never changes |
 | Config | `%LOCALAPPDATA%\slskd\slskd.yml`, slskd's default app directory |
 | Data and logs | `%LOCALAPPDATA%\slskd\data` and `%LOCALAPPDATA%\slskd\logs` |
-| Downloads | `C:\Supercollection\99_TO_BE_CLEANED\Soulseek Downloads\complete`. The MM5 Cleanup project monitors this folder (MAK-194, MAK-201) |
+| Downloads | `C:\Supercollection\99_TO_BE_CLEANED\Soulseek Downloads\complete`. MediaMonkey monitors this folder (MAK-201) |
 | Incomplete | `C:\Supercollection\99_TO_BE_CLEANED\Soulseek Downloads\downloading` |
 | Share | `C:\Supercrates` without its `.claude` and `.vscode` folders: 68 directories, 9,020 files |
 | Web UI and API | `http://localhost:5030`, with HTTPS off. It's bound to `127.0.0.1` and `::1`, so other devices on the network can't reach it, even though the firewall allows `slskd.exe` in |
@@ -341,7 +341,7 @@ A push only starts searches. slskd downloads nothing by itself (see [answer 2](#
 4. Open a search and pick a result: MP3 320 or FLAC, with the right title and artist. Download the files from that user. They go to the downloads folder (`C:\Supercollection\99_TO_BE_CLEANED\Soulseek Downloads\complete`).
 5. Leave the search in the list. Mako reads the list to skip tracks it has already pushed. Delete a search only when you want Mako to push that track again, for example after it found nothing.
 
-What happens to the files after that (tagging and moving them into Supercrates) is Step 5 of the workflow, covered by the MediaMonkey 5 Cleanup project (MAK-204).
+Next is Step 5 of the workflow: tag the files and move them to Supercrates or Supercollection in MediaMonkey. See [Download workflow](mediamonkey-5.md#download-workflow-monitor-check-organize).
 
 ---
 

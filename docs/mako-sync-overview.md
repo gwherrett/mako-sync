@@ -35,16 +35,19 @@ flowchart TD
         K2 --> L[Push to slskd as Searches]
     end
 
-    subgraph step5["Step 5: Tag Downloads in MediaMonkey"]
-        M[Add Downloads to MediaMonkey] --> N[Mako Clean Maps to Supergenres]
-        N --> O[Write Grouping Tag]
-        O --> P[MediaMonkey Organizes]
+    subgraph step5["Step 5: Clean and File Downloads in MediaMonkey"]
+        M[Downloads Appear in MediaMonkey] --> N[Preview in Mako Clean]
+        N --> O[Apply: Write Grouping and Move to Ready Folder]
+        O --> P[Check for Duplicates]
+        P --> Q[Move to Supercrates or Supercollection]
+        Q --> R[Analyse DJ Tracks in Serato]
     end
 
     C --> J
     F --> J
     I --> J
     L -.->|You download from slskd's Searches page| M
+    R -.->|Scan the new files| D
 
     style step1 fill:#1a365d,stroke:#3182ce
     style step2 fill:#1a365d,stroke:#3182ce
@@ -79,12 +82,21 @@ Tracks you confirm as missing are listed under **Confirmed Missing**, grouped by
 
 **What you get:** One reviewed list of gaps across Spotify and vinyl, grouped by artist, with one-click push to slskd.
 
-### Step 5: Tag Downloads in MediaMonkey
-After you download tracks in slskd, add them to MediaMonkey, select them and run the **Mako Clean** add-on (**Edit Tags > Mako: Clean selected tracks**). It maps each track's genres with the genre map downloaded from Genre Tools and writes the Supergenre to the Grouping tag, which is supported by all major DJ software and media players. It handles MP3, FLAC and M4A.
+### Step 5: Clean and File Downloads in MediaMonkey
+MediaMonkey monitors the slskd downloads folder, so new tracks appear in it by themselves. Select them and run the **Mako Clean** add-on (**Edit Tags > Mako: Clean selected tracks**). It works on MP3, FLAC and M4A.
 
-Mako Clean skips a track whose genre isn't mapped. Map the genre on the Genre Tools page, click **Download for MediaMonkey** again, save the file over `mako-genre-map.json`, and run Mako Clean again. See [MediaMonkey 5 Reference](reference/mediamonkey-5.md#mako-clean-add-on) to install it.
+1. **Preview.** Mako Clean maps each track's genre to a Supergenre, using the genre map downloaded from Genre Tools. It shows the Grouping tag it would write and the folder each track would move to. Nothing changes yet.
+2. **Apply.** It writes the Supergenre to Grouping, then moves each track to a ready folder: `C:\Supercrates\0_READY` for DJ tracks, or `C:\Supercollection\0_READY` for everything else.
+3. **Fix what stayed.** A track stays in the downloads folder, with the reason, when its genre is blank, not mapped or only a partial match, when it's a DJ track with several genres, or when a file with the same name is already there. Correct it and run Mako Clean again.
+4. **Check for duplicates** in MediaMonkey, before the tracks join the rest of your library.
+5. **Move to the permanent folders.** Use MediaMonkey's **Organize files** for Supercrates, and move the Supercollection folders inside MediaMonkey.
+6. **Analyse the DJ tracks in Serato** for BPM and key, then run a local scan (Step 2) so Mako sees the new files.
 
-**What you get:** Tagged files ready for organization, visible in Serato, Rekordbox, Traktor, MediaMonkey, and iTunes.
+If a genre isn't mapped, map it on the Genre Tools page, click **Download for MediaMonkey**, save the file over `mako-genre-map.json`, and run Mako Clean again.
+
+The settings and the full steps are in [MediaMonkey 5 Reference](reference/mediamonkey-5.md#download-workflow-monitor-check-organize). To install the add-on, see [Install](reference/mediamonkey-5.md#install).
+
+**What you get:** Tagged files in the right folders, with the Supergenre in Grouping for Serato, Rekordbox, Traktor, MediaMonkey and iTunes.
 
 ## Key Concepts
 
@@ -116,7 +128,7 @@ Matching uses normalized text comparison:
 |---------|---------|---------------|
 | **Spotify** | Source library, genre data | OAuth via Settings |
 | **slskd** | Soulseek client: searches for missing tracks, and you download from them | API endpoint + key on the Options page ([slskd Reference](reference/slskd.md)) |
-| **MediaMonkey** | File organization | Reads Grouping (TIT1) tag |
+| **MediaMonkey** | Tags new downloads and moves them to their folders, with the Mako Clean add-on | Add-on, plus the genre map from Genre Tools ([MediaMonkey 5 Reference](reference/mediamonkey-5.md#install)) |
 
 ## Quick Start
 
@@ -127,4 +139,4 @@ Matching uses normalized text comparison:
 5. **Review Matches** - Dashboard → Review Matches tab → "Load Review Queue" → confirm matches or confirm tracks missing
 6. **Configure slskd** - Install slskd, then Options page → slskd Integration → enter the API endpoint and key, and click Save ([slskd Reference](reference/slskd.md#set-up-a-new-machine))
 7. **Push to slskd** - Confirmed Missing → select artists → "Push to slskd", then download each track from slskd's Searches page
-8. **Tag Downloads** - In MediaMonkey, select the new tracks → Edit Tags → Mako: Clean selected tracks → Apply ([install the add-on](reference/mediamonkey-5.md#install))
+8. **Clean and File Downloads** - In MediaMonkey, select the new tracks → Edit Tags → Mako: Clean selected tracks → check the preview → Apply, then follow [each batch of downloads](reference/mediamonkey-5.md#for-each-batch-of-downloads) ([install the add-on](reference/mediamonkey-5.md#install))

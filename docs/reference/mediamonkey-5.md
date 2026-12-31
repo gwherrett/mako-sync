@@ -2,8 +2,8 @@
 
 > **Reference**: What MediaMonkey 5 can do for the MediaMonkey 5 Download Cleanup project, checked against the installed app and its add-on source.
 
-**Status**: Add-on API and in-app checks complete. The [download workflow](#download-workflow-monitor-check-organize) is drafted and not yet run in the app
-**Last Updated**: 16 December 2026
+**Status**: Add-on API and in-app checks complete. Mako Clean 1.1.0 (preview and Apply) checked in the app. The duplicate check and final move in the [download workflow](#download-workflow-monitor-check-organize) have no recorded run yet
+**Last Updated**: 30 December 2026
 
 ---
 
@@ -231,7 +231,7 @@ Apply puts `mako-keep-this-folder.txt` in the downloads folder so MM doesn't del
 
 ## Download workflow: monitor, check, organize
 
-Drafted for MAK-201 and MAK-198 on 16 December 2026, and changed for the ready folders in MAK-248, from MediaMonkey's source, its settings on this PC, and a read-only scan of the files. **Not yet run in the app.** Anything the source couldn't settle is under [Still to confirm in the app](#still-to-confirm-in-the-app).
+Drafted for MAK-201 and MAK-198 on 16 December 2026, and changed for the ready folders in MAK-248, from MediaMonkey's source, its settings on this PC, and a read-only scan of the files. Mako Clean 1.1.0 has been checked in the app; the duplicate check and the final move have no recorded run yet. Anything the source couldn't settle is under [Still to confirm in the app](#still-to-confirm-in-the-app).
 
 ### What the settings are based on
 
