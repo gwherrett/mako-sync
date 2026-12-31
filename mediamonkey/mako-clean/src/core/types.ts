@@ -58,6 +58,8 @@ export interface TrackSource {
   artist: string;
   title: string;
   album: string;
+  /** As MediaMonkey has it: '5', '05', '5/12' or blank */
+  trackNumber: string;
 }
 
 export type Destination =
