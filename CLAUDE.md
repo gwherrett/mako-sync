@@ -216,7 +216,7 @@ Standalone Python scripts for batch MP3 metadata operations using the **Mutagen*
 - Dry-run by default, `--apply` flag to make changes
 - Support both single-file and `--batch <directory>` modes
 - Windows console encoding fix (`sys.stdout.reconfigure(encoding='utf-8')`)
-- Only handle MP3 files (use Mutagen, not Kid3 CLI or other libraries for other formats)
+- Only handle MP3 files (use Mutagen, not Kid3 CLI or other libraries for other formats). Exception: `mm5_db_report.py` reads MediaMonkey's database, not tags, so it covers every format
 
 The Mako Clean add-on doesn't replace any of these scripts. It writes Grouping and moves downloads, which no script does.
 
@@ -226,6 +226,7 @@ The Mako Clean add-on doesn't replace any of these scripts. It writes Grouping a
 - `fix_comments.py` - Remove problematic COMM frames, preserve Songs-DB_Custom1
 - `fix_album_artist.py` - Strip "Mixed By" prefix from Album Artist (TPE2) tags. The Mako Clean add-on has the same rule (`albumArtistMixedBy`), but it's turned off (MAK-200 was canceled), so this script is the only way to do it
 - `audit_downloads.py` - Read-only report on tag problems in a downloads folder (blank or unmapped genre with `--genre-map <csv>`, "Mixed by", URLs, iTunNORM, ID3v1, track-number prefixes, low bitrate, Grouping already set, leftover Serato frames). No `--apply`; it never writes
+- `mm5_db_report.py` - Read-only report from a MediaMonkey backup zip or a copy of `MM5.DB`: blank Grouping in Supercrates, Grouping that doesn't match its Supercrates folder, "Mixed by". It refuses the live database. No `--apply`
 
 ## Documentation
 

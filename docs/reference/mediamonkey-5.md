@@ -259,7 +259,7 @@ Drafted for MAK-201 and MAK-198 on 16 December 2026, and changed for the ready f
 | **Add location > Local storage** | `C:\Supercollection\99_TO_BE_CLEANED\Soulseek Downloads\complete` |
 | **Schedule** for that folder | **At startup & Continuously** |
 | **Media Type** for that folder | **Music** |
-| **Lookup missing information via Auto-tag** | Off (MAK-203 decides this) |
+| **Lookup missing information via Auto-tag** | Off. A trial was canceled because no downloads had a blank genre (MAK-203) |
 | Other folders in the list | Leave unticked, or set to **Manual** |
 
 Click **Scan now** the first time, which also saves the list. Don't add the `downloading` folder: it holds unfinished files.
@@ -365,6 +365,57 @@ Before you do:
 
 ---
 
+## Library database
+
+From MAK-196. MM keeps its library in a SQLite file, `%APPDATA%\MediaMonkey5\MM5.DB`. `python/mm5_db_report.py` reports on it without opening any audio files.
+
+```bash
+python python/mm5_db_report.py "%APPDATA%\MediaMonkey5\MM_<date>.zip"
+```
+
+That is Command Prompt syntax; in PowerShell use `$env:APPDATA`. The zip is one of MM's own backups, so MM can stay open, but the report is only as recent as the backup. For current data, close MM, copy `MM5.DB` and pass the copy. The script refuses the live file and never writes.
+
+**Reading it yourself:**
+
+* Tracks are in `Songs`. Text columns use MM's `IUNICODE` collation, so register one first (`conn.create_collation`), or queries that compare text fail.
+* `SongPath` has no drive letter (`:\Supercrates\...`). The drive is `Medias.DriveLetter`, a number with 0 for A.
+* `SongLength` is in milliseconds and `Bitrate` in bits per second.
+* `PRAGMA quick_check` and the `SongsText` search table need MM's own tokenizer, so they fail outside MM.
+
+**What it has**, from the backup of 31 December 2026 (39,906 tracks, 8,972 in Supercrates):
+
+| Mako needs | Column | Tracks with a value |
+|---|---|---|
+| Path | `SongPath` | 100% |
+| Artist | `Artist` | 100% |
+| Title | `SongTitle` | 100% |
+| Album | `Album` | 93.0% |
+| Genre | `Genre` | 88.1% |
+| Grouping | `GroupDesc` | 63.0% |
+| Album Artist | `AlbumArtist` | 96.0% |
+| Bitrate | `Bitrate` | 100% |
+| Duration | `SongLength` | 100% |
+
+| Report | Tracks |
+|---|---|
+| In Supercrates with a blank Grouping | 1 |
+| Grouping doesn't match the Supercrates folder | 130, of which 107 are in `House` with Grouping Electronic |
+| Album Artist starts with "Mixed by" | 14 |
+
+**Is it accurate?** Yes, on this library. In a random sample of 1,500 Supercrates files, Grouping, genre, artist and title all matched the file's own tags, and every Supercrates track in the database exists on disk. MM only sees other tools' edits after a rescan (check 5), so that could change.
+
+**Is it faster?** Reading and checking the whole library takes 0.2 seconds. Mako's Local scan has to read every byte of every file: about 4 minutes for Supercrates (70 GB). That is an estimate, from running Mako's fingerprint code in Node on 1,181 files (305 MB/s). A real scan in the browser takes longer, because it also loads and saves rows.
+
+**Recommendation: don't build an import into Mako.**
+
+* **It can't identify files the way Mako does.** Mako keys each row on a hash of the audio, so matches survive tag edits ([CLAUDE.md](../../CLAUDE.md), Local File Identity). The database has no such hash, so an import would still have to read the files, or fall back to paths.
+* **It saves minutes, not hours,** on a scan that only runs after a batch of downloads.
+* **It adds upkeep.** The browser would need a SQLite reader, a fresh copy of the database each time, and changes whenever MM changes its schema.
+
+Keep the script for checks like the ones above, where it's far quicker than reading tags. Look again if Local scans become slow enough to put you off running them.
+
+---
+
 ## What this means for the Phase 2 and 3 issues
 
 A first read, to help with the human review step. You decide each one.
@@ -375,7 +426,7 @@ A first read, to help with the human review step. You decide each one.
 * **MAK-201 (monitored folder and Auto-Organize):** possible as planned. This install is Gold and offers "organize during scans or edits" (checks 1 and 6). The Grouping mask works, and an auto-playlist skips untagged tracks (check 6). Settings: [Download workflow](#download-workflow-monitor-check-organize). A monitored-folder scan fires `trackAdded` with the tags already read, so the add-on can run on new tracks (check 7); it must ignore its own writes (see the caution above). MM doesn't see tag edits from other tools until a rescan (check 5). If Mako Step 5 writes Grouping, rescan before MM organizes on it.
 * **MAK-202 (M4A Grouping):** a Grouping set in MM's UI on an M4A reaches Mako as the SuperGenre (check 3). A write from the add-on is untested on M4A.
 * **MAK-198 (duplicates):** the duplicate-content view ran with no Gold prompt (check 8d), and its code has no Gold check. The workflow uses **Duplicate Titles/Artists** instead: see [Check for duplicates](#check-for-duplicates).
-* **MAK-203 (web lookup):** looking up during a scan needs Gold, which this install has (check 1). Auto-tag from web ran past the first batch with no prompt (check 8c).
+* **MAK-203 (web lookup):** looking up during a scan needs Gold, which this install has (check 1). Auto-tag from web ran past the first batch with no prompt (check 8c). Canceled without a trial: too few downloads need it.
 
 ---
 
