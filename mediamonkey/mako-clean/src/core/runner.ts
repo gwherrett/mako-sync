@@ -1,3 +1,4 @@
+import { planDestination } from './destination';
 import { FIELD_LABELS } from './types';
 import type { FieldChange, Rule, RuleContext, TrackInput, TrackPlan } from './types';
 
@@ -37,6 +38,8 @@ export function planTrack(input: TrackInput, rules: Rule[], ctx: RuleContext): T
     file: input.file,
     changes: [...changes.values()],
     skipReasons,
+    destination:
+      input.source && ctx.folders ? planDestination(input.source, working, ctx, ctx.folders) : undefined,
   };
 }
 
@@ -55,17 +58,26 @@ export interface PreviewRow {
   overwrite: boolean;
 }
 
+export interface MoveRow {
+  track: string;
+  file: string;
+  target: string;
+  to: string;
+}
+
 /** What the preview dialog shows. Plain data: it's passed to the dialog as JSON. */
 export interface PreviewPayload {
   mapExportedAt: string;
   trackCount: number;
   changedTrackCount: number;
   rows: PreviewRow[];
+  moves: MoveRow[];
   notes: Note[];
 }
 
 export function buildPreviewPayload(plans: TrackPlan[], mapExportedAt: string): PreviewPayload {
   const rows: PreviewRow[] = [];
+  const moves: MoveRow[] = [];
   const notes: Note[] = [];
 
   for (const plan of plans) {
@@ -82,6 +94,12 @@ export function buildPreviewPayload(plans: TrackPlan[], mapExportedAt: string): 
     for (const reason of plan.skipReasons) {
       notes.push({ track: plan.label, file: plan.file, reason });
     }
+    if (plan.destination?.kind === 'move') {
+      const { target, to } = plan.destination;
+      moves.push({ track: plan.label, file: plan.file, target, to });
+    } else if (plan.destination?.reason) {
+      notes.push({ track: plan.label, file: plan.file, reason: plan.destination.reason });
+    }
   }
 
   return {
@@ -89,6 +107,7 @@ export function buildPreviewPayload(plans: TrackPlan[], mapExportedAt: string): 
     trackCount: plans.length,
     changedTrackCount: plans.filter((p) => p.changes.length > 0).length,
     rows,
+    moves,
     notes,
   };
 }

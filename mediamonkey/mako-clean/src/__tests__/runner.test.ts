@@ -105,6 +105,7 @@ describe('buildPreviewPayload', () => {
         to: 'House',
         overwrite: true,
       }],
+      moves: [],
       notes: [{ track: 'Artist - Title', file: 'Artist - Title.mp3', reason: 'No genre' }],
     });
     // The dialog receives it as JSON

@@ -74,6 +74,13 @@ function addTable(parent, headings, rows) {
     parent.appendChild(table);
 }
 
+function addHeading(parent, text) {
+    var heading = addLine(parent, text);
+    heading.style.display = 'block';
+    heading.style.marginTop = '1em';
+    heading.style.fontWeight = 'bold';
+}
+
 function renderContent(content, payload) {
     if (payload.rows.length === 0) {
         addLine(content, 'No changes.');
@@ -84,11 +91,14 @@ function renderContent(content, payload) {
             }));
     }
 
+    if (payload.moves.length > 0) {
+        addHeading(content, 'Ready folders (' + payload.moves.length + '): preview only, Apply does not move files yet');
+        addTable(content, ['Track', 'File', 'Would go to'],
+            payload.moves.map(function (m) { return [m.track, m.file, m.to]; }));
+    }
+
     if (payload.notes.length > 0) {
-        var heading = addLine(content, 'Not changed by a rule (' + payload.notes.length + ')');
-        heading.style.display = 'block';
-        heading.style.marginTop = '1em';
-        heading.style.fontWeight = 'bold';
+        addHeading(content, 'Skipped or staying where they are (' + payload.notes.length + ')');
         addTable(content, ['Track', 'File', 'Reason'],
             payload.notes.map(function (n) { return [n.track, n.file, n.reason]; }));
     }
