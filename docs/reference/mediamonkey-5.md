@@ -213,7 +213,7 @@ The results are in `mako-move-test\move-test-log.txt`. Remove the add-on afterwa
 |-------|-------------|
 | One genre that maps to a SuperDJ SuperGenre (the ten with a Supercrates folder) | `C:\Supercrates\0_READY\<SuperGenre>\<Genre>\<Artist> - <Title>` |
 | Several genres, any of them mapping to one of those ten | Stays: keep one genre, then run again |
-| Maps to any other SuperGenre | `C:\Supercollection\0_READY\<SuperGenre>\<Album Artist>\<Album>\<file name>`, with `Compilations` as the artist folder for Various Artists |
+| Maps to any other SuperGenre | `C:\Supercollection\0_READY\1_Artists\<Album Artist>\<Album>\<track number> <title>`, or `0_READY\2_COMPILATIONS\<Album>\<Artist> - <Title>` for Various Artists. Both match the permanent folders. A track with no track number or title keeps its file name |
 | Blank, unmapped or only partly matching genre | Stays, with the reason |
 
 A track also stays when its new path already exists, or when another selected track would get the same one. Tracks outside the downloads folder only get Grouping. The three folders are in the add-on's settings.

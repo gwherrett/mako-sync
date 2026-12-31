@@ -23,7 +23,7 @@ const ctx: RuleContext = {
 
 function plan(genre: string, source: Partial<TrackSource> = {}, fields: Partial<TrackFields> = {}, at = folders) {
   return planDestination(
-    { path: 'C:\\DL\\Album (2001)\\01 song.flac', artist: 'Artist', title: 'Title', album: 'Album', ...source },
+    { path: 'C:\\DL\\Album (2001)\\01 song.flac', artist: 'Artist', title: 'Title', album: 'Album', trackNumber: '5', ...source },
     { genre, grouping: '', albumArtist: '', ...fields },
     ctx,
     at
@@ -48,7 +48,7 @@ describe('planDestination', () => {
 
   it.each(['Jazz', 'Jazz; Rock', 'Zydeco; Jazz'])('sends other SuperGenres to Supercollection: %s', (genre) => {
     expect(plan(genre)).toEqual({
-      kind: 'move', target: 'Supercollection', to: 'C:\\COL\\0_READY\\Jazz\\Artist\\Album\\01 song.flac',
+      kind: 'move', target: 'Supercollection', to: 'C:\\COL\\0_READY\\1_Artists\\Artist\\Album\\5 Title.flac',
     });
   });
 
@@ -65,15 +65,24 @@ describe('planDestination', () => {
   });
 
   it('prefers Album Artist, and uses the first of several', () => {
-    expect(plan('Jazz', {}, { albumArtist: 'Main; Guest' })).toMatchObject({ to: expect.stringContaining('\\Jazz\\Main\\Album\\') });
+    expect(plan('Jazz', {}, { albumArtist: 'Main; Guest' })).toMatchObject({ to: expect.stringContaining('\\1_Artists\\Main\\Album\\') });
   });
 
-  it.each(['Various Artists', 'various', 'VA'])('files "%s" under Compilations', (albumArtist) => {
-    expect(plan('Rock', {}, { albumArtist })).toMatchObject({ to: 'C:\\COL\\0_READY\\Rock\\Compilations\\Album\\01 song.flac' });
+  it.each(['Various Artists', 'various', 'VA'])('files "%s" under 2_COMPILATIONS, by album', (albumArtist) => {
+    expect(plan('Rock', {}, { albumArtist })).toMatchObject({ to: 'C:\\COL\\0_READY\\2_COMPILATIONS\\Album\\Artist - Title.flac' });
   });
 
   it('uses Unknown for a blank artist or album in Supercollection', () => {
-    expect(plan('Jazz', { artist: '', album: '' })).toMatchObject({ to: 'C:\\COL\\0_READY\\Jazz\\Unknown\\Unknown\\01 song.flac' });
+    expect(plan('Jazz', { artist: '', album: '' })).toMatchObject({ to: 'C:\\COL\\0_READY\\1_Artists\\Unknown\\Unknown\\5 Title.flac' });
+  });
+
+  it('matches how 1_Artists is laid out today', () => {
+    expect(plan('Rock', { path: 'C:\\DL\\x.mp3', artist: 'Bruce Springsteen', album: 'The River', title: 'Stolen Car', trackNumber: '05/11' }))
+      .toMatchObject({ to: 'C:\\COL\\0_READY\\1_Artists\\Bruce Springsteen\\The River\\5 Stolen Car.mp3' });
+  });
+
+  it.each([{ trackNumber: '' }, { trackNumber: '0' }, { title: '' }])('keeps the file name when it has no %o', (missing) => {
+    expect(plan('Jazz', missing)).toMatchObject({ to: 'C:\\COL\\0_READY\\1_Artists\\Artist\\Album\\01 song.flac' });
   });
 
   it('keeps a Supercrates track with no artist or title', () => {
@@ -124,7 +133,7 @@ describe('holdConflicts', () => {
 describe('preview', () => {
   const input = (id: string, genre: string, at = `C:\\DL\\${id}.mp3`) => ({
     id, label: id, file: `${id}.mp3`, fields: { genre, grouping: '', albumArtist: '' },
-    source: { path: at, artist: 'A', title: id, album: '' },
+    source: { path: at, artist: 'A', title: id, album: '', trackNumber: '' },
   });
 
   it('lists moves, and gives each staying track one reason', () => {

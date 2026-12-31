@@ -98,6 +98,7 @@ function toInput(track: MMTrack): TrackInput {
       artist: track.artist || '',
       title: track.title || '',
       album: track.album || '',
+      trackNumber: String(track.trackNumber || ''),
     },
   };
 }

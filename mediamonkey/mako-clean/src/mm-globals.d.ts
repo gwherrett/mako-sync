@@ -10,6 +10,7 @@ interface MMTrack {
   title: string;
   artist: string;
   album: string;
+  trackNumber: string;
   genre: string;
   groupDesc: string;
   albumArtist: string;

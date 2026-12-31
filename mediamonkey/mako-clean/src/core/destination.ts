@@ -40,6 +40,32 @@ function joinPath(folder: string, ...parts: string[]): string {
 }
 
 /**
+ * The path inside the Supercollection ready folder. It mirrors the permanent folders,
+ * so the last step is only to take the ready folder out of the path:
+ *   1_Artists\\<Artist>\\<Album>\\<track number> <title>
+ *   2_COMPILATIONS\\<Album>\\<Artist> - <Title>
+ * A track without the tags its name needs keeps its file name.
+ */
+function supercollectionParts(
+  source: TrackSource,
+  albumArtist: string,
+  separator: string,
+  file: string,
+  extension: string
+): string[] {
+  const album = safeName(source.album) || 'Unknown';
+  const title = safeName(source.title);
+  const artist = splitGenres(albumArtist || source.artist, separator)[0] ?? '';
+
+  if (COMPILATION_ARTISTS.has(artist.toLowerCase())) {
+    const trackArtist = safeName(splitGenres(source.artist, separator).join(', '));
+    return ['2_COMPILATIONS', album, trackArtist && title ? `${trackArtist} - ${title}${extension}` : file];
+  }
+  const number = parseInt(source.trackNumber, 10);
+  return ['1_Artists', safeName(artist) || 'Unknown', album, number > 0 && title ? `${number} ${title}${extension}` : file];
+}
+
+/**
  * Work out where a cleaned download goes. Returns undefined for a track outside the
  * downloads folder: it never moves, so running Mako Clean on the library is safe.
  *
@@ -73,19 +99,16 @@ export function planDestination(
   if (!root.trim()) return { kind: 'stay', reason: `No ${target} ready folder is set` };
 
   const file = source.path.split(/[\\/]/).pop() ?? '';
-  const superGenre = safeName(first.superGenre);
+  const extension = /\.[^.]+$/.exec(file)?.[0] ?? '';
   let to: string;
 
   if (target === 'Supercrates') {
     const artist = safeName(splitGenres(source.artist, ctx.genreSeparator).join(', '));
     const title = safeName(source.title);
     if (!artist || !title) return { kind: 'stay', reason: 'No artist or title, and the file name needs both' };
-    const extension = /\.[^.]+$/.exec(file)?.[0] ?? '';
-    to = joinPath(root, superGenre, safeName(first.genre) || 'Unknown', `${artist} - ${title}${extension}`);
+    to = joinPath(root, safeName(first.superGenre), safeName(first.genre) || 'Unknown', `${artist} - ${title}${extension}`);
   } else {
-    const artist = splitGenres(fields.albumArtist || source.artist, ctx.genreSeparator)[0] ?? '';
-    const artistFolder = COMPILATION_ARTISTS.has(artist.toLowerCase()) ? 'Compilations' : safeName(artist) || 'Unknown';
-    to = joinPath(root, superGenre, artistFolder, safeName(source.album) || 'Unknown', file);
+    to = joinPath(root, ...supercollectionParts(source, fields.albumArtist, ctx.genreSeparator, file, extension));
   }
 
   if (to.length > MAX_PATH) return { kind: 'stay', reason: 'The new path is too long for Windows' };
