@@ -22,7 +22,7 @@ These three integrations work independently — connect whichever ones are relev
 - Scan folders for MP3, FLAC, and M4A files
 - Extract and display metadata (title, artist, album, genre)
 - Map ID3 genres to Supergenres (24 DJ-friendly categories)
-- Write Supergenre tags back to files for MediaMonkey
+- Tag new downloads with their Supergenre and move them to the right folder, using the Mako Clean add-on for MediaMonkey
 
 ### Spotify Integration
 - OAuth sync of Liked songs
@@ -69,6 +69,7 @@ See the [docs/](docs/) folder for detailed documentation:
 - [Architecture](docs/architecture-mako-sync.md) - System design and technical details
 - [Deployment Guide](docs/reference/production-deployment.md) - Configuration and deployment
 - [slskd Reference](docs/reference/slskd.md) - Install slskd, connect Mako to it, push and download missing tracks
+- [MediaMonkey 5 Reference](docs/reference/mediamonkey-5.md) - Install Mako Clean, and clean, check and organize downloads
 
 ## Development
 
@@ -85,6 +86,9 @@ npx vitest run --coverage  # Run with coverage
 # Code Validation
 npm run agents:validate  # Validate code patterns
 npm run agents:fix       # Auto-fix violations
+
+# MediaMonkey add-on
+npm run mm:package       # Build mediamonkey/dist/mako-clean.mmip
 ```
 
 ## Tech Stack
@@ -104,7 +108,7 @@ npm run agents:fix       # Auto-fix violations
 - **Spotify Web API** - Music metadata and OAuth
 - **Discogs API** - Vinyl collection sync and release data
 - **slskd** - Soulseek client: Mako pushes missing tracks to it as searches ([slskd Reference](docs/reference/slskd.md))
-- **MediaMonkey** - File organization via custom tags
+- **MediaMonkey** - The Mako Clean add-on writes the Supergenre to Grouping and moves downloads to their folders ([MediaMonkey 5 Reference](docs/reference/mediamonkey-5.md))
 
 ## Security
 

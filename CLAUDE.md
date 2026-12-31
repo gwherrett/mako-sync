@@ -218,11 +218,13 @@ Standalone Python scripts for batch MP3 metadata operations using the **Mutagen*
 - Windows console encoding fix (`sys.stdout.reconfigure(encoding='utf-8')`)
 - Only handle MP3 files (use Mutagen, not Kid3 CLI or other libraries for other formats)
 
+The Mako Clean add-on doesn't replace any of these scripts. It writes Grouping and moves downloads, which no script does.
+
 **Existing scripts:**
 - `mp3_metadata_demo.py` - Read/inspect MP3 metadata (EasyID3, ID3, MP3)
 - `diagnose_comments.py` - Diagnose COMM frame conflicts (MediaMonkey vs Serato)
 - `fix_comments.py` - Remove problematic COMM frames, preserve Songs-DB_Custom1
-- `fix_album_artist.py` - Strip "Mixed By" prefix from Album Artist (TPE2) tags. The Mako Clean add-on has the same rule (`albumArtistMixedBy`) but doesn't run it yet, so this script is still the only way to do it
+- `fix_album_artist.py` - Strip "Mixed By" prefix from Album Artist (TPE2) tags. The Mako Clean add-on has the same rule (`albumArtistMixedBy`), but it's turned off (MAK-200 was canceled), so this script is the only way to do it
 - `audit_downloads.py` - Read-only report on tag problems in a downloads folder (blank or unmapped genre with `--genre-map <csv>`, "Mixed by", URLs, iTunNORM, ID3v1, track-number prefixes, low bitrate, Grouping already set, leftover Serato frames). No `--apply`; it never writes
 
 ## Documentation
