@@ -60,6 +60,6 @@ describe('when the Mixed by rule is turned on (after superGenreGrouping)', () =>
     const plan = planTrack(mixedByTrack('Zydeco'), withMixedBy, ctx);
 
     expect(plan.changes.map((c) => c.field)).toEqual(['albumArtist']);
-    expect(plan.skipReasons).toEqual(['No SuperGenre for genres: Zydeco']);
+    expect(plan.skipReasons).toEqual(['No SuperGenre for genre: Zydeco']);
   });
 });

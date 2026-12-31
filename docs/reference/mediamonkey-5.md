@@ -176,11 +176,22 @@ Built in MAK-197, MAK-199, MAK-200 and MAK-202. The source is in `mediamonkey/ma
 
 **Rule** the add-on runs on each selected track:
 
-* **Grouping from the SuperGenre map** (MAK-199). It splits Genre on MM's multi-value separator and maps it with `mapToSuperGenre` (`src/utils/superGenreMapping.ts`). It replaced Mako's Downloads tab, which used the same function (removed in MAK-238). If Grouping already equals the SuperGenre, nothing changes. A different existing Grouping shows as **Overwrite**. Tracks with no genre or an unmapped genre are listed with their genres.
+* **Grouping from the SuperGenre map** (MAK-199). It maps the track's first genre with `matchGenre` (`src/utils/superGenreMapping.ts`): see [How genres are matched](#how-genres-are-matched). It replaced Mako's Downloads tab, which used the same function (removed in MAK-238). If Grouping already equals the SuperGenre, nothing changes. A different existing Grouping shows as **Overwrite**. Tracks with no genre, or a genre that isn't in the map, are listed with the reason.
 
 **Built but not turned on:** "Mixed by" removed from Album Artist (MAK-200, `src/core/rules/albumArtistMixedBy.ts`). It's the same rule as `python/fix_album_artist.py`, with the result trimmed. Album Artist is left alone until this is decided. A scan of `C:\Supercrates` on 21 November 2026 (8,979 MP3, FLAC and M4A files) found 12 such tracks. All 12 are MP3s from one DJ mix album in `Bass\UK Garage`: Album Artist "Mixed by DJ Ed Case", album "Sound of the Pirates 2". No other mix credits (such as "Mix by", "Compiled by" or "Mixed By:") were found in Album Artist or Artist. To turn the rule on, add it after `superGenreGrouping` in `src/core/rules/index.ts`.
 
 M4A gets Grouping the same way as MP3 and FLAC, because MM writes the tag (MAK-202).
+
+### How genres are matched
+
+Since 1.2.0 (MAK-249). The genre has to be in the map; a near miss is listed, never guessed.
+
+1. **First genre only.** Text after the first `/`, `,`, `:` or `;` is ignored, so `House/Techno` is `House`. If the whole text is a map entry, that wins. If the first genre isn't in the map, the later ones aren't tried.
+2. **Exact match,** ignoring case.
+3. **Spelling variant.** Hyphens, spaces, and `&` / `and` / `n` don't count as differences: `Trip-Hop` is `trip hop`, `Drum n Bass` is `drum & bass`.
+4. **Anything else stays.** Grouping isn't changed, and the preview names the closest map entry. `Progressive Deep House` shows `deep house`. Correct the genre, or map it in Genre Tools and download the map again.
+
+Mako Clean never changes the Genre tag itself.
 
 ### Install
 
@@ -216,10 +227,9 @@ All four paths changed about 7 seconds after the call, which includes answering 
 
 | Track | Goes to |
 |-------|-------------|
-| One genre that maps to a SuperDJ SuperGenre (the ten with a Supercrates folder) | `C:\Supercrates\0_READY\<SuperGenre>\<Genre>\<Artist> - <Title>` |
-| Several genres, any of them mapping to one of those ten | Stays: keep one genre, then run again |
-| Maps to any other SuperGenre | `C:\Supercollection\0_READY\1_Artists\<Album Artist>\<Album>\<track number> <title>`, or `0_READY\2_COMPILATIONS\<Album>\<Artist> - <Title>` for Various Artists. Both match the permanent folders. A track with no track number or title keeps its file name |
-| Blank, unmapped or only partly matching genre | Stays, with the reason |
+| First genre maps to a SuperDJ SuperGenre (the ten with a Supercrates folder) | `C:\Supercrates\0_READY\<SuperGenre>\<Genre>\<Artist> - <Title>` |
+| First genre maps to any other SuperGenre | `C:\Supercollection\0_READY\1_Artists\<Album Artist>\<Album>\<track number> <title>`, or `0_READY\2_COMPILATIONS\<Album>\<Artist> - <Title>` for Various Artists. Both match the permanent folders. A track with no track number or title keeps its file name |
+| Blank or unmapped genre, or one that isn't an exact or variant match | Stays, with the reason |
 
 A track also stays when its new path already exists, or when another selected track would get the same one. Tracks outside the downloads folder only get Grouping. The three folders are in the add-on's settings.
 
@@ -286,9 +296,9 @@ The whole library isn't a useful scope: 5,066 of its tracks share an artist and 
 
 1. **Wait for the tracks to appear** in MM. No manual scan is needed.
 2. **Run Mako Clean** on them ([Use](#use)). Check **Moves to** in the preview: every Supercrates path should use a genre folder you recognise. Then Apply.
-3. **Fix what stayed.** The summary gives each reason. For a track with several genres, leave one, spelled like its Supercrates folder (`Drum & Bass`, not `Drum And Bass`). For a blank or partly matching genre, correct it. Then run Mako Clean on those again.
+3. **Fix what stayed.** The summary gives each reason. For a blank genre, or one that isn't in the map, correct it or map it in Genre Tools. Then run Mako Clean on those again.
 4. **Check for duplicates** (next section).
-5. **Organize the DJ tracks.** Open **Ready for Supercrates**, select all and press **Ctrl+R**. Read the **New Path** column before you click OK. The path should only lose `0_READY`. `C:\Supercollection\0_READY` holds its own `1_Artists` and `2_COMPILATIONS`. Move their contents to the folders of the same name in `C:\Supercollection`, inside MM so the library follows.
+5. **Organize the DJ tracks.** Open **Ready for Supercrates**, select all and press **Ctrl+R**. Read the **New Path** column before you click OK. The path should only lose `0_READY`. If the genre folder differs too, the Genre tag holds several genres or another spelling (`House; Techno`, `Tech-House`). Set Genre to the folder's name first. `C:\Supercollection\0_READY` holds its own `1_Artists` and `2_COMPILATIONS`. Move their contents to the folders of the same name in `C:\Supercollection`, inside MM so the library follows.
 6. **Analyse the moved tracks in Serato** for BPM and key, then run Mako's Local scan.
 
 Don't run Organize on tracks already in Supercrates. 130 of them have a Grouping that differs from their folder, so they would move.

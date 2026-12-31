@@ -85,9 +85,9 @@ Tracks you confirm as missing are listed under **Confirmed Missing**, grouped by
 ### Step 5: Clean and File Downloads in MediaMonkey
 MediaMonkey monitors the slskd downloads folder, so new tracks appear in it by themselves. Select them and run the **Mako Clean** add-on (**Edit Tags > Mako: Clean selected tracks**). It works on MP3, FLAC and M4A.
 
-1. **Preview.** Mako Clean maps each track's genre to a Supergenre, using the genre map downloaded from Genre Tools. It shows the Grouping tag it would write and the folder each track would move to. Nothing changes yet.
+1. **Preview.** Mako Clean maps each track's first genre to a Supergenre, using the genre map downloaded from Genre Tools. It shows the Grouping tag it would write and the folder each track would move to. Nothing changes yet.
 2. **Apply.** It writes the Supergenre to Grouping, then moves each track to a ready folder: `C:\Supercrates\0_READY` for DJ tracks, or `C:\Supercollection\0_READY` for everything else.
-3. **Fix what stayed.** A track stays in the downloads folder, with the reason, when its genre is blank, not mapped or only a partial match, when it's a DJ track with several genres, or when a file with the same name is already there. Correct it and run Mako Clean again.
+3. **Fix what stayed.** A track stays in the downloads folder, with the reason, when its genre is blank or isn't in the genre map, or when a file with the same name is already there. Correct it and run Mako Clean again.
 4. **Check for duplicates** in MediaMonkey, before the tracks join the rest of your library.
 5. **Move to the permanent folders.** Use MediaMonkey's **Organize files** for Supercrates, and move the Supercollection folders inside MediaMonkey.
 6. **Analyse the DJ tracks in Serato** for BPM and key, then run a local scan (Step 2) so Mako sees the new files.
