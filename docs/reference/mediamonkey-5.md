@@ -288,7 +288,7 @@ The whole library isn't a useful scope: 5,066 of its tracks share an artist and 
 2. **Run Mako Clean** on them ([Use](#use)). Check **Moves to** in the preview: every Supercrates path should use a genre folder you recognise. Then Apply.
 3. **Fix what stayed.** The summary gives each reason. For a track with several genres, leave one, spelled like its Supercrates folder (`Drum & Bass`, not `Drum And Bass`). For a blank or partly matching genre, correct it. Then run Mako Clean on those again.
 4. **Check for duplicates** (next section).
-5. **Organize the DJ tracks.** Open **Ready for Supercrates**, select all and press **Ctrl+R**. Read the **New Path** column before you click OK. The path should only lose `0_READY`. For `C:\Supercollection\0_READY`, move artist folders to `1_Artists` and album folders under `Compilations` to `2_COMPILATIONS`, inside MM so the library follows.
+5. **Organize the DJ tracks.** Open **Ready for Supercrates**, select all and press **Ctrl+R**. Read the **New Path** column before you click OK. The path should only lose `0_READY`. `C:\Supercollection\0_READY` holds its own `1_Artists` and `2_COMPILATIONS`. Move their contents to the folders of the same name in `C:\Supercollection`, inside MM so the library follows.
 6. **Analyse the moved tracks in Serato** for BPM and key, then run Mako's Local scan.
 
 Don't run Organize on tracks already in Supercrates. 130 of them have a Grouping that differs from their folder, so they would move.
