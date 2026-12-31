@@ -63,6 +63,19 @@ layer(base);
   --color-expos-dark: hsl(var(--expos-dark));
   --color-expos-dark-elevated: hsl(var(--expos-dark-elevated));
 
+  --color-super-genre: hsl(var(--super-genre));
+  --color-super-genre-foreground: hsl(var(--super-genre-foreground));
+  --color-super-genre-border: hsl(var(--super-genre-border));
+  --color-genre: hsl(var(--genre));
+  --color-genre-foreground: hsl(var(--genre-foreground));
+  --color-genre-border: hsl(var(--genre-border));
+  --color-genre-override: hsl(var(--genre-override));
+  --color-genre-override-foreground: hsl(var(--genre-override-foreground));
+  --color-genre-override-border: hsl(var(--genre-override-border));
+  --color-genre-none: hsl(var(--genre-none));
+  --color-genre-none-foreground: hsl(var(--genre-none-foreground));
+  --color-genre-none-border: hsl(var(--genre-none-border));
+
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
@@ -187,6 +200,20 @@ layer(base);
     --expos-red: 355 85% 52%;
     --expos-dark: 218 80% 10%;
     --expos-dark-elevated: 218 70% 15%;
+
+    /* Genre badges (src/components/GenreBadge.tsx). Keep text at 4.5:1 or better on its background. */
+    --super-genre: 214 75% 32%;
+    --super-genre-foreground: 213 97% 90%;
+    --super-genre-border: 213 70% 50%;
+    --genre: 271 45% 34%;
+    --genre-foreground: 270 100% 93%;
+    --genre-border: 270 50% 55%;
+    --genre-override: 35 75% 20%;
+    --genre-override-foreground: 45 95% 82%;
+    --genre-override-border: 38 70% 42%;
+    --genre-none: 218 18% 26%;
+    --genre-none-foreground: 218 20% 84%;
+    --genre-none-border: 218 15% 50%;
   }
 
   * {

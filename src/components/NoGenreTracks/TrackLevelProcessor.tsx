@@ -4,7 +4,7 @@ import { ArrowLeft, Sparkles, Check, X, ArrowUpDown, ArrowUp, ArrowDown, Externa
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
+import { GenreBadge } from '@/components/GenreBadge';
 import { Progress } from '@/components/ui/progress';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
@@ -451,9 +451,7 @@ function SuperGenreCell({ track, onAccept, onReject, onManualSelect }: SuperGenr
   if (track.suggestion) {
     return (
       <div className="flex items-center gap-2">
-        <Badge variant="secondary" className="bg-primary/20 text-primary">
-          {track.suggestion.suggestedGenre}
-        </Badge>
+        <GenreBadge kind="suggested">{track.suggestion.suggestedGenre}</GenreBadge>
         <Button variant="ghost" size="icon" className="h-6 w-6 text-green-600" onClick={onAccept}>
           <Check className="h-4 w-4" />
         </Button>
@@ -471,7 +469,7 @@ function SuperGenreCell({ track, onAccept, onReject, onManualSelect }: SuperGenr
 
   // Has assigned genre
   if (track.currentSuperGenre) {
-    return <Badge variant="outline">{track.currentSuperGenre}</Badge>;
+    return <GenreBadge kind="superGenre">{track.currentSuperGenre}</GenreBadge>;
   }
 
   // Unassigned

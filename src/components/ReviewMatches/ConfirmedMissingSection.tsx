@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Loader2, MoreVertical, Music, Pencil, Pin, Trash2, Undo2, Upload } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { GenreBadge } from '@/components/GenreBadge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -244,9 +245,12 @@ export function ConfirmedMissingSection({
                   {group.genres.length > 0 && (
                     <div className="mb-2 ml-7 flex flex-wrap gap-1">
                       {group.genres.map(genre => (
-                        <Badge key={genre} variant="outline" className="text-xs">
+                        <GenreBadge
+                          key={genre}
+                          kind={group.tracks.some(t => missingTrackInfo(t).superGenre === genre) ? 'superGenre' : 'genre'}
+                        >
                           {genre}
-                        </Badge>
+                        </GenreBadge>
                       ))}
                     </div>
                   )}

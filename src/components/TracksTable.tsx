@@ -14,7 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
+import { GenreBadge } from '@/components/GenreBadge';
 import {
   Pagination,
   PaginationContent,
@@ -669,22 +669,20 @@ const TracksTable = ({ onTrackSelect, selectedTrack, sharedSearchQuery = '', sha
                     </TableCell>
                     <TableCell className="hidden md:table-cell">
                       {track.super_genre ? (
-                        <Badge variant="default" className="bg-blue-500/10 text-blue-400 border-blue-500/30">{track.super_genre}</Badge>
+                        <GenreBadge kind="superGenre">{track.super_genre}</GenreBadge>
                       ) : (
-                        <Badge variant="outline" className="bg-gray-500/10 text-gray-400 border-gray-500/30">Unmapped</Badge>
+                        <GenreBadge kind="none">Unmapped</GenreBadge>
                       )}
                     </TableCell>
                     <TableCell className="hidden lg:table-cell">
                       <div className="flex items-center gap-2">
                         {track.genre ? (
-                          <Badge variant="secondary" className="bg-purple-500/10 text-purple-400 border-purple-500/30">{track.genre}</Badge>
+                          <GenreBadge kind="genre">{track.genre}</GenreBadge>
                         ) : (
-                          <Badge variant="outline" className="bg-gray-500/10 text-gray-400 border-gray-500/30">No Genre</Badge>
+                          <GenreBadge kind="none">No Genre</GenreBadge>
                         )}
                         {track.genre && hasOverride(track.genre) && (
-                          <Badge variant="outline" className="bg-blue-500/10 text-blue-400 border-blue-500/30 text-xs">
-                            Overridden
-                          </Badge>
+                          <GenreBadge kind="overridden">Overridden</GenreBadge>
                         )}
                       </div>
                     </TableCell>

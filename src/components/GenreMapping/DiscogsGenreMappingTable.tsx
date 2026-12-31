@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
+import { GenreBadge } from '@/components/GenreBadge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -176,9 +177,13 @@ export const DiscogsGenreMappingTable: React.FC<DiscogsGenreMappingTableProps> =
                     )}
                   </TableCell>
                   <TableCell className="hidden md:table-cell">
-                    <Badge variant={!m.super_genre ? 'destructive' : m.is_overridden ? 'secondary' : 'outline'}>
-                      {!m.super_genre ? 'Unmapped' : m.is_overridden ? 'Override' : 'Base'}
-                    </Badge>
+                    {m.super_genre && m.is_overridden ? (
+                      <GenreBadge kind="overridden">Override</GenreBadge>
+                    ) : (
+                      <Badge variant={m.super_genre ? 'outline' : 'destructive'}>
+                        {m.super_genre ? 'Base' : 'Unmapped'}
+                      </Badge>
+                    )}
                   </TableCell>
                   <TableCell>
                     <div className="flex gap-1">
