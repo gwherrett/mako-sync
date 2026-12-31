@@ -54,13 +54,15 @@ export const SUPER_GENRES: SuperGenre[] = [
 ];
 
 // Hardcoded "SuperDJ" grouping for cross-filtering Spotify liked vs local files.
-// See MAK-150. Not derived from genre-mapping data — a fixed editorial set.
+// See MAK-150. Not derived from genre-mapping data — a fixed editorial set: the ten
+// SuperGenres with a folder in Supercrates (Hip Hop added in MAK-245).
 export const DANCE_SUPER_GENRES: SuperGenre[] = [
   'Bass',
   'Dance',
   'Disco',
   'Drum & Bass',
   'Electronic',
+  'Hip Hop',
   'House',
   'Reggae-Dancehall',
   'Soul-Funk',
