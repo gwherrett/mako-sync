@@ -1,8 +1,8 @@
 {
     "title": "Mako Clean",
     "id": "makoClean",
-    "description": "Preview and apply Mako-Sync cleanup rules to the selected tracks: Grouping from Mako's SuperGenre map.",
-    "version": "1.0.0",
+    "description": "Preview and apply Mako-Sync cleanup rules to the selected tracks: Grouping from Mako's SuperGenre map, and moving downloads to their ready folders.",
+    "version": "1.1.0",
     "type": "metadata",
     "author": "Mako-Sync",
     "config": "config.js",
