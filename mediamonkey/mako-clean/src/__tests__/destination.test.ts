@@ -42,22 +42,22 @@ describe('planDestination', () => {
     expect(plan('Hip Hop')).toMatchObject({ target: 'Supercrates' });
   });
 
-  it.each(['Deep House; Disco', 'Rock; Disco', 'Disco; Zydeco'])('keeps several genres with a Supercrates one: %s', (genre) => {
-    expect(plan(genre)).toEqual(stay('Several genres: keep one, then run again'));
+  it.each(['Deep House; Rock', 'Deep House/Rock', 'Deep House, Rock', 'Deep House: Rock'])('files by the first genre: %s', (genre) => {
+    expect(plan(genre)).toMatchObject({ to: 'C:\\SC\\0_READY\\House\\Deep House\\Artist - Title.flac' });
   });
 
-  it.each(['Jazz', 'Jazz; Rock', 'Zydeco; Jazz'])('sends other SuperGenres to Supercollection: %s', (genre) => {
+  it.each([['Deep-House', 'House\\Deep House'], ['HipHop', 'Hip Hop\\Hip Hop']])("names a spelling variant's folder from the map: %s", (genre, folder) => {
+    expect(plan(genre)).toMatchObject({ to: `C:\\SC\\0_READY\\${folder}\\Artist - Title.flac` });
+  });
+
+  it.each(['Jazz', 'Jazz; Rock', 'Rock; Disco', 'Acid  Jazz'])('sends other SuperGenres to Supercollection: %s', (genre) => {
     expect(plan(genre)).toEqual({
       kind: 'move', target: 'Supercollection', to: 'C:\\COL\\0_READY\\1_Artists\\Artist\\Album\\5 Title.flac',
     });
   });
 
-  it.each(['', 'Zydeco'])('keeps a blank or unmapped genre, leaving the reason to the rule: "%s"', (genre) => {
+  it.each(['', 'Zydeco', 'Zydeco; Jazz', 'Progressive Deep House'])('keeps a blank, unmapped or uncertain genre, leaving the reason to the rule: "%s"', (genre) => {
     expect(plan(genre)).toEqual({ kind: 'stay' });
-  });
-
-  it.each(['Acid  Jazz', 'Progressive Deep House'])('keeps a partial match: %s', (genre) => {
-    expect(plan(genre)).toEqual(stay(expect.stringContaining('partial match')));
   });
 
   it.each(['C:\\SC\\House\\a.mp3', 'C:\\DL2\\a.mp3', ''])('gives no destination outside downloads: "%s"', (at) => {
@@ -137,15 +137,15 @@ describe('preview', () => {
   });
 
   it('lists moves, and gives each staying track one reason', () => {
-    const plans = [input('go', 'Disco'), input('many', 'Disco; Rock'), input('none', ''), input('lib', 'Disco', 'C:\\SC\\x.mp3')]
+    const plans = [input('go', 'Disco'), input('unsure', 'Nu Disco'), input('none', ''), input('lib', 'Disco', 'C:\\SC\\x.mp3')]
       .map((t) => planTrack(t, RULES, ctx));
     const payload = buildPreviewPayload(plans, '');
     expect(payload.moves.map((m) => m.track)).toEqual(['go']);
     expect(payload.notes.map((n) => [n.track, n.reason])).toEqual([
-      ['many', 'Several genres: keep one, then run again'],
+      ['unsure', expect.stringContaining('closest: "disco"')],
       ['none', 'No genre, so no SuperGenre'],
     ]);
-    expect(payload.rows.map((r) => r.track)).toEqual(['go', 'many', 'lib']);
+    expect(payload.rows.map((r) => r.track)).toEqual(['go', 'lib']);
   });
 });
 

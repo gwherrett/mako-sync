@@ -59,7 +59,13 @@ describe('superGenreGrouping', () => {
 
   it('lists an unmapped track with its genres', () => {
     expect(superGenreGrouping.run(fields({ genre: 'Zydeco; Polka' }), ctx)).toEqual({
-      skipReason: 'No SuperGenre for genres: Zydeco; Polka',
+      skipReason: 'No SuperGenre for genre: Zydeco',
+    });
+  });
+
+  it('lists a partial match with the closest entry, and leaves Grouping alone', () => {
+    expect(superGenreGrouping.run(fields({ genre: 'Progressive Deep House', grouping: 'Pop' }), ctx)).toEqual({
+      skipReason: '"Progressive Deep House" isn\'t in the genre map (closest: "deep house", House). Correct the genre or map it, then run again',
     });
   });
 
@@ -71,7 +77,7 @@ describe('superGenreGrouping', () => {
 
   it("uses MediaMonkey's separator setting", () => {
     const slash: RuleContext = { ...ctx, genreSeparator: ' / ' };
-    const result = superGenreGrouping.run(fields({ genre: 'zydeco / deep house' }), slash);
+    const result = superGenreGrouping.run(fields({ genre: 'deep house / zydeco' }), slash);
     expect(result.changes?.[0]?.value).toBe('House');
   });
 

@@ -1,5 +1,5 @@
 import { DANCE_SUPER_GENRES } from '@/types/genreMapping';
-import { mapToSuperGenre, normalizeGenreKey } from '@/utils/superGenreMapping';
+import { matchGenre } from '@/utils/superGenreMapping';
 import { splitGenres } from './rules/superGenreGrouping';
 import type { Destination, MoveFolders, RuleContext, TrackFields, TrackPlan, TrackSource } from './types';
 
@@ -33,6 +33,13 @@ export function safeName(text: string): string {
     .replace(/[. ]+$/, '');
   // Names Windows reserves for devices, with or without an extension
   return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name) ? `_${name}` : name;
+}
+
+/** Capitals for a map key, which is lowercase: 'tech house' -> 'Tech House', 'uk garage' -> 'UK Garage'. */
+function folderCase(key: string): string {
+  return key
+    .replace(/(^|[^\p{L}\p{N}'])(\p{L})/gu, (_, before: string, letter: string) => before + letter.toUpperCase())
+    .replace(/\b(uk|us|edm|idm|ebm)\b/gi, (word) => word.toUpperCase());
 }
 
 function joinPath(folder: string, ...parts: string[]): string {
@@ -69,8 +76,7 @@ function supercollectionParts(
  * Work out where a cleaned download goes. Returns undefined for a track outside the
  * downloads folder: it never moves, so running Mako Clean on the library is safe.
  *
- * Grouping accepts a partial genre match, but a move needs an exact one, because
- * Genre becomes a folder name.
+ * The first genre decides, as it does for Grouping, and names the Supercrates folder.
  */
 export function planDestination(
   source: TrackSource,
@@ -80,21 +86,11 @@ export function planDestination(
 ): Destination | undefined {
   if (!isInside(source.path, folders.downloads)) return undefined;
 
-  const mapped = splitGenres(fields.genre, ctx.genreSeparator)
-    .map((genre) => ({ genre, superGenre: mapToSuperGenre([genre], ctx.genreMap) }));
-  // The first genre that maps is the one the Grouping rule uses
-  const first = mapped.find((m) => m.superGenre !== null);
-  // Blank or unmapped: the Grouping rule already gives the reason
-  if (!first || first.superGenre === null) return { kind: 'stay' };
+  const match = matchGenre(splitGenres(fields.genre, ctx.genreSeparator), ctx.genreMap);
+  // Blank, unmapped or uncertain: the Grouping rule already gives the reason
+  if (match.kind !== 'match') return { kind: 'stay' };
 
-  if (mapped.length > 1 && mapped.some((m) => m.superGenre !== null && SUPERCRATES.has(m.superGenre))) {
-    return { kind: 'stay', reason: 'Several genres: keep one, then run again' };
-  }
-  if (!ctx.genreMap.has(normalizeGenreKey(first.genre))) {
-    return { kind: 'stay', reason: `"${first.genre}" is only a partial match in the genre map: correct the genre, then run again` };
-  }
-
-  const target = SUPERCRATES.has(first.superGenre) ? 'Supercrates' : 'Supercollection';
+  const target = SUPERCRATES.has(match.superGenre) ? 'Supercrates' : 'Supercollection';
   const root = target === 'Supercrates' ? folders.supercrates : folders.supercollection;
   if (!root.trim()) return { kind: 'stay', reason: `No ${target} ready folder is set` };
 
@@ -106,7 +102,7 @@ export function planDestination(
     const artist = safeName(splitGenres(source.artist, ctx.genreSeparator).join(', '));
     const title = safeName(source.title);
     if (!artist || !title) return { kind: 'stay', reason: 'No artist or title, and the file name needs both' };
-    to = joinPath(root, safeName(first.superGenre), safeName(first.genre) || 'Unknown', `${artist} - ${title}${extension}`);
+    to = joinPath(root, safeName(match.superGenre), safeName(match.variant ? folderCase(match.genre) : match.genre) || 'Unknown', `${artist} - ${title}${extension}`);
   } else {
     to = joinPath(root, ...supercollectionParts(source, fields.albumArtist, ctx.genreSeparator, file, extension));
   }

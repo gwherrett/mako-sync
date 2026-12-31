@@ -1,4 +1,4 @@
-import { mapToSuperGenre } from '@/utils/superGenreMapping';
+import { matchGenre } from '@/utils/superGenreMapping';
 import type { Rule } from '../types';
 
 /**
@@ -15,8 +15,9 @@ export function splitGenres(genre: string, separator: string): string[] {
 }
 
 /**
- * Set Grouping to the SuperGenre from mapToSuperGenre, in the map's order, with
- * no change when Grouping already equals the SuperGenre.
+ * Set Grouping to the SuperGenre of the track's first genre, with no change when
+ * Grouping already equals it. A genre that only partly matches the map is listed
+ * for the user to fix, and Grouping is left alone.
  */
 export const superGenreGrouping: Rule = {
   id: 'superGenreGrouping',
@@ -26,10 +27,16 @@ export const superGenreGrouping: Rule = {
       return { skipReason: 'No genre, so no SuperGenre' };
     }
 
-    const superGenre = mapToSuperGenre(genres, ctx.genreMap);
-    if (superGenre === null) {
-      return { skipReason: `No SuperGenre for genres: ${genres.join('; ')}` };
+    const match = matchGenre(genres, ctx.genreMap);
+    if (match.kind === 'none') {
+      return { skipReason: `No SuperGenre for genre: ${match.genre || genres.join('; ')}` };
     }
+    if (match.kind === 'uncertain') {
+      return {
+        skipReason: `"${match.genre}" isn't in the genre map (closest: "${match.closest}", ${match.superGenre}). Correct the genre or map it, then run again`,
+      };
+    }
+    const { superGenre } = match;
 
     if (fields.grouping === superGenre) return {};
 

@@ -64,7 +64,7 @@ def load_genre_map(csv_path):
     """Load the Genre Tools CSV download into an ordered dict.
 
     Keys are lowercased and trimmed, as in Mako Clean's genre map. The CSV is
-    ordered by spotify_genre, and dict order is kept, so the partial match
+    ordered by spotify_genre, and dict order is kept, so the variant match
     below sees the same order as Mako Clean.
     """
     genre_map = {}
@@ -77,19 +77,31 @@ def load_genre_map(csv_path):
     return genre_map
 
 
-def map_to_super_genre(genres, genre_map):
-    """Same rule as Mako's mapToSuperGenre (src/utils/superGenreMapping.ts).
+def variant_key(genre):
+    """Spelling with hyphens, spaces and "&"/"and"/"n" differences removed."""
+    words = re.split(r'[\W_]+', genre.lower().replace('&', ' and '))
+    return ''.join('and' if word == 'n' else word for word in words)
 
-    For each genre in order: exact match ignoring case, then a partial match
-    where either string contains the other. The first hit wins.
+
+def map_to_super_genre(genres, genre_map):
+    """Same rule as Mako Clean's mapToSuperGenre (src/utils/superGenreMapping.ts).
+
+    Only the first genre counts: an exact match on the whole text, or on the part
+    before the first "/", ",", ":" or ";", then a spelling variant of that part.
+    A partial match doesn't map.
     """
     for genre in genres:
-        normalized = genre.lower().strip()
-        if normalized in genre_map:
-            return genre_map[normalized]
+        parts = [part.strip() for part in re.split(r'[/,:;]', genre) if part.strip()]
+        if not parts:
+            continue
+        for candidate in (genre, parts[0]):
+            if candidate.lower().strip() in genre_map:
+                return genre_map[candidate.lower().strip()]
+        key = variant_key(parts[0])
         for mapped, super_genre in genre_map.items():
-            if mapped in normalized or normalized in mapped:
+            if key and variant_key(mapped) == key:
                 return super_genre
+        return None
     return None
 
 
